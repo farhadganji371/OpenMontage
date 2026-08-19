@@ -5,6 +5,35 @@ All notable changes to OpenMontage are recorded here.
 This file starts with the post-validation engineering release below; earlier
 history lives in the git log.
 
+## [Unreleased] — Canonical subtitle position fix (B10)
+
+`video_compose` 0.2.0 → **0.2.1**. No schema change.
+
+### Fixed
+
+- **Canonical `subtitles.position` rendered in the wrong place for `top-center`
+  and `center`.** The position map used ASS *numpad* alignment values, but the
+  ffmpeg subtitles/libass `force_style` path parses `Alignment` with **SSA
+  legacy** semantics — the two notations agree only on the bottom row. Numpad
+  `8` ("top-center") actually rendered **middle-left** and numpad `5`
+  ("center") rendered **top-left**; only `bottom-center` (2 in both notations)
+  was correct, which is why the original validation — a bottom-center
+  production — never exposed it. Found on the first real top-center render
+  (Boiler Academy Dry Run 0) and proven by burning one cue per alignment value
+  1–11 and measuring the rendered ink. The map is now `bottom-center: 2,
+  center: 10, top-center: 6`, and the contract tests pixel-verify all three
+  positions through the real burn path (the earlier suite pixel-verified only
+  bottom placement — the gap that let this survive). Explicit native
+  `alignment` overrides are unchanged: passed through verbatim (SSA values) and
+  still outrank the canonical enum.
+
+### Compatibility
+
+- Any caller that relied on the literal old behaviour — `top-center` landing
+  middle-left, `center` landing top-left — will see captions move to the
+  documented positions. No shipped project or demo declares either position;
+  all existing productions use `bottom-center`, which is unchanged.
+
 ## [Unreleased] — Composition contract repairs (post-validation Revisions 1–2D)
 
 Component versions in this entry: `video_compose` 0.1.0 → **0.2.0**,

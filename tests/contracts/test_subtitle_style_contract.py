@@ -201,8 +201,12 @@ def test_canonical_beats_playbook_and_defaults():
 # Position mapping
 # ---------------------------------------------------------------------------
 
+# force_style Alignment uses SSA legacy semantics on the ffmpeg/libass burn
+# path (B10): 2 = bottom-center, 10 = middle-center, 6 = top-center. The old
+# numpad values (5, 8) rendered top-LEFT and middle-LEFT respectively — proven
+# by the pixel-placement tests below, which are the authority on placement.
 @pytest.mark.parametrize(("position", "alignment"),
-                         [("bottom-center", "2"), ("center", "5"), ("top-center", "8")])
+                         [("bottom-center", "2"), ("center", "10"), ("top-center", "6")])
 def test_every_schema_position_maps(position, alignment):
     assert force_style({"position": position})["Alignment"] == alignment
 
@@ -318,3 +322,96 @@ def test_burn_does_not_overlap_the_centre_band(tmp_path):
                     "-frames:v", "1", str(frame)], check=True, timeout=120)
     centre_band = [y for y in _ink_rows(frame) if 1080 * 0.35 <= y <= 1080 * 0.65]
     assert not centre_band, f"captions intrude into the centre band at rows {centre_band[:5]}"
+
+
+# ---------------------------------------------------------------------------
+# B10: pixel-verified placement for every canonical position
+# ---------------------------------------------------------------------------
+# Rev 2A pixel-verified only bottom-center placement; the numpad/SSA alignment
+# divergence (B10) survived because top-center and center were asserted only as
+# force_style strings. These tests render each canonical position through the
+# real burn path and measure where the ink actually lands.
+
+def _ink_bbox(png: Path, threshold: int = 120):
+    from PIL import Image
+    with Image.open(png) as img:
+        grey = img.convert("L")
+        w, h = grey.size
+        px = grey.load()
+        pts = [(x, y) for y in range(0, h, 2) for x in range(0, w, 3) if px[x, y] < threshold]
+    assert pts, "no caption ink found in the burned frame"
+    xs = [p[0] for p in pts]
+    ys = [p[1] for p in pts]
+    return min(xs), max(xs), min(ys), max(ys)
+
+
+def _burn_frame(tmp_path: Path, style: dict, tag: str) -> Path:
+    clip, srt = _make_clip(tmp_path), _make_srt(tmp_path)
+    out = tmp_path / f"burn_{tag}.mp4"
+    result = VideoCompose().execute({
+        "operation": "burn_subtitles", "input_path": str(clip),
+        "subtitle_path": str(srt), "output_path": str(out),
+        "subtitle_style": style,
+    })
+    assert result.success, result.error
+    frame = tmp_path / f"frame_{tag}.png"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "1.0", "-i", str(out),
+                    "-frames:v", "1", str(frame)], check=True, timeout=120)
+    return frame
+
+
+_POSITION_BANDS = {
+    # position -> (vertical predicate on centre-y, description)
+    "top-center": (lambda cy: cy < 1080 / 3, "upper third"),
+    "center": (lambda cy: 1080 / 3 <= cy <= 2 * 1080 / 3, "middle third"),
+    "bottom-center": (lambda cy: cy > 2 * 1080 / 3, "lower third"),
+}
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg unavailable")
+@pytest.mark.parametrize("position", ["top-center", "center", "bottom-center"])
+def test_canonical_position_renders_in_the_right_region(tmp_path, position):
+    """Each canonical position must land centred in its own vertical third."""
+    style = VideoCompose._resolve_subtitle_style(None, {"subtitles": {
+        "font_size": 42, "color": "#111827", "outline_color": "#FFFFFF",
+        "position": position}}, None)
+    frame = _burn_frame(tmp_path, style, position)
+    x0, x1, y0, y1 = _ink_bbox(frame)
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+
+    # Horizontally centred: every canonical position is a *-center position.
+    assert abs(cx - 960) <= 60, f"{position}: ink centre x={cx:.0f}, expected ~960"
+
+    vertical_ok, band = _POSITION_BANDS[position]
+    assert vertical_ok(cy), f"{position}: ink centre y={cy:.0f}, expected the {band}"
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg unavailable")
+def test_positions_are_mutually_distinguishable(tmp_path):
+    """Top / middle / bottom must be three visibly different placements."""
+    centres = {}
+    for position in ("top-center", "center", "bottom-center"):
+        style = VideoCompose._resolve_subtitle_style(None, {"subtitles": {
+            "font_size": 42, "color": "#111827", "outline_color": "#FFFFFF",
+            "position": position}}, None)
+        frame = _burn_frame(tmp_path, style, f"dist_{position}")
+        _, _, y0, y1 = _ink_bbox(frame)
+        centres[position] = (y0 + y1) / 2
+    assert centres["top-center"] < centres["center"] < centres["bottom-center"]
+    # Clearly separated, not adjacent bands bleeding into each other.
+    assert centres["center"] - centres["top-center"] > 200
+    assert centres["bottom-center"] - centres["center"] > 200
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg unavailable")
+def test_native_alignment_override_beats_canonical_position_in_pixels(tmp_path):
+    """Explicit native alignment must still outrank the canonical enum — and
+    actually render where the native value says (SSA 1 = bottom-left)."""
+    style = VideoCompose._resolve_subtitle_style({"alignment": 1}, {"subtitles": {
+        "font_size": 42, "color": "#111827", "outline_color": "#FFFFFF",
+        "position": "top-center"}}, None)
+    frame = _burn_frame(tmp_path, style, "native_override")
+    x0, x1, y0, y1 = _ink_bbox(frame)
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    assert cx < 1920 / 3, f"native bottom-left override: ink centre x={cx:.0f}, expected the left third"
+    assert cy > 2 * 1080 / 3, f"native bottom-left override: ink centre y={cy:.0f}, expected the lower third"

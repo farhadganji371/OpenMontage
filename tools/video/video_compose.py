@@ -56,7 +56,7 @@ from tools.base_tool import (
 
 class VideoCompose(BaseTool):
     name = "video_compose"
-    version = "0.2.0"
+    version = "0.2.1"
     tier = ToolTier.CORE
     capability = "video_post"
     provider = "ffmpeg"
@@ -2980,11 +2980,22 @@ class VideoCompose(BaseTool):
     ASS_PLAYRES_Y = 288
     ASS_REFERENCE_HEIGHT = 1080
 
-    # edit_decisions.subtitles.position -> ASS Alignment (numpad layout)
+    # edit_decisions.subtitles.position -> force_style Alignment.
+    #
+    # IMPORTANT: these are SSA legacy alignment values, NOT ASS numpad values.
+    # ffmpeg's subtitles filter hands force_style to libass as style overrides,
+    # and that path parses `Alignment` with SSA semantics (1/2/3 = bottom
+    # L/C/R, +4 = top, +8 = middle) even though the SRT->ASS header it
+    # generates is `[V4+ Styles]`. Verified empirically on this render path by
+    # burning one cue per value 1..11 and measuring the ink bounding box:
+    #   2 -> bottom-center     6 -> top-center      10 -> middle-center
+    #   5 -> TOP-LEFT (not middle-center)   8 -> MIDDLE-LEFT (not top-center)
+    # The two notations agree only at the bottom row (1/2/3), which is why the
+    # original numpad mapping appeared correct for bottom-center productions.
     SUBTITLE_POSITION_ALIGNMENT = {
         "bottom-center": 2,
-        "center": 5,
-        "top-center": 8,
+        "center": 10,
+        "top-center": 6,
     }
 
     # Canonical fields carried on edit_decisions.subtitles that map to ASS.

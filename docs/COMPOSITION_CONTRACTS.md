@@ -24,7 +24,7 @@ into an ASS `force_style` string for the FFmpeg `subtitles` filter.
 | `color` | string | text colour, `#RRGGBB` or `&HAABBGGRR` | `PrimaryColour` |
 | `outline_color` | string | outline colour, hex or ASS | `OutlineColour` |
 | `background` | string | caption box colour, `#RRGGBB` or `#RRGGBBAA` | `BackColour` + `BorderStyle=3` |
-| `position` | enum | `top-center` \| `center` \| `bottom-center` | `Alignment` 8 / 5 / 2 |
+| `position` | enum | `top-center` \| `center` \| `bottom-center` | `Alignment` 6 / 10 / 2 (SSA legacy — see below) |
 | `vertical_margin` | integer | **video pixels** from the aligned edge | `MarginV` (converted) |
 | `max_words_per_line` | integer | cue-splitting hint | carried to caption tools |
 
@@ -48,6 +48,18 @@ applies to `vertical_margin`.
 
 > **Do not treat raw ASS `MarginV`/`FontSize` as frame pixels.** On a 1080-line
 > frame, `MarginV=160` is ~600 px from the edge, not 160 px.
+
+### Alignment semantics (SSA legacy, not numpad)
+
+`force_style` on the ffmpeg subtitles/libass burn path parses `Alignment` with
+**SSA legacy** semantics (1/2/3 = bottom L/C/R, +4 = top, +8 = middle), even
+though the SRT→ASS header is `[V4+ Styles]`. Verified by burning one cue per
+value 1–11 and measuring the rendered ink: `2` bottom-center, `6` top-center,
+`10` middle-center — while the numpad values `8` and `5` land at **middle-left**
+and **top-left**. The two notations agree only on the bottom row, which is how
+the original numpad mapping passed validation on bottom-center productions.
+Native `alignment` overrides are passed through verbatim, so callers supplying
+their own value must supply an SSA value.
 
 ### Colour conversion
 
