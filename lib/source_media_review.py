@@ -12,7 +12,9 @@ assumptions. Never claim a file was reviewed unless a real probe ran.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import tempfile
 import logging
 from pathlib import Path
 from typing import Any, Optional
@@ -38,80 +40,191 @@ def detect_media_type(path: Path) -> Optional[str]:
     return None
 
 
-def _probe_video(path: Path, tool_registry: Any) -> dict[str, Any]:
-    """Probe a video file using audio_probe (ffprobe wrapper) and frame_sampler."""
+def _source_review_id(path: Path) -> str:
+    """Deterministic, collision-safe identifier for a reviewed source file.
+
+    `<stem>_<sha1(absolute path)[:10]>` keeps the association human-readable via
+    the stem while the path hash separates identically-named files from
+    different directories inside a shared workspace.
+    """
+    digest = hashlib.sha1(str(path.resolve()).encode("utf-8")).hexdigest()[:10]
+    return f"{path.stem}_{digest}"
+
+
+def _ffprobe_json(path: Path) -> Optional[dict[str, Any]]:
+    """Run ffprobe once and return the parsed format/streams payload.
+
+    Returns None when ffprobe is unavailable or the probe fails. Shared by the
+    video and audio probes so this module keeps a single ffprobe parser.
+    """
+    try:
+        import subprocess
+        cmd = [
+            "ffprobe", "-v", "quiet", "-print_format", "json",
+            "-show_format", "-show_streams", str(path),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        if proc.returncode != 0:
+            logger.warning("ffprobe returned %s for %s", proc.returncode, path)
+            return None
+        return json.loads(proc.stdout)
+    except Exception as e:
+        logger.warning("ffprobe failed for %s: %s", path, e)
+        return None
+
+
+def _safe_number(value: Any, cast, default):
+    """Cast a probe field, falling back to `default` on missing/garbage input."""
+    try:
+        return cast(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _probe_video(
+    path: Path, tool_registry: Any, frames_root: Optional[Path] = None
+) -> dict[str, Any]:
+    """Probe a video file.
+
+    ffprobe is AUTHORITATIVE for video: it is the only probe here that reports
+    the video stream (width, height, fps, codec) and whether an audio stream is
+    present at all. `audio_probe` is audio-centric — it returns no resolution
+    and no frame rate — so it is used only to *complement* the ffprobe result
+    and may never overwrite a field ffprobe established.
+
+    Source media is READ-ONLY input: this function must not create, modify or
+    delete anything beneath the source file's parent directory. Representative
+    frames are written under `frames_root` (the caller's project workspace);
+    when no workspace is available, frame extraction is skipped with an
+    explicit warning rather than writing beside the source.
+    """
     result: dict[str, Any] = {"technical_probe": {}, "representative_frames": [], "quality_risks": []}
 
-    # Technical probe via audio_probe or ffprobe
-    try:
-        audio_probe = tool_registry.get("audio_probe")
-        if audio_probe:
-            probe_result = audio_probe.execute({"input_path": str(path)})
-            if probe_result.success:
-                result["technical_probe"] = probe_result.data
-    except Exception as e:
-        logger.warning("audio_probe failed for %s: %s", path, e)
+    probe_data = _ffprobe_json(path)
+    if probe_data is not None:
+        fmt = probe_data.get("format", {})
+        streams = probe_data.get("streams", [])
+        video_stream = next((s for s in streams if s.get("codec_type") == "video"), {})
+        audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), None)
 
-    # If audio_probe didn't work, try ffprobe directly
-    if not result["technical_probe"]:
+        width = _safe_number(video_stream.get("width"), int, 0)
+        height = _safe_number(video_stream.get("height"), int, 0)
+        has_audio = audio_stream is not None
+        audio_stream = audio_stream or {}
+
+        technical_probe: dict[str, Any] = {
+            "duration_seconds": _safe_number(fmt.get("duration"), float, 0.0),
+            "width": width,
+            "height": height,
+            "resolution": f"{width}x{height}" if width and height else "unknown",
+            "fps": _parse_fps(video_stream.get("r_frame_rate", "0/1")),
+            "codec": video_stream.get("codec_name", "unknown"),
+            "has_audio": has_audio,
+            "audio_codec": audio_stream.get("codec_name", "") if has_audio else "",
+            "sample_rate": _safe_number(audio_stream.get("sample_rate"), int, 0),
+            "channels": _safe_number(audio_stream.get("channels"), int, 0),
+            "file_size_bytes": _safe_number(fmt.get("size"), int, 0),
+            "bitrate_kbps": round(_safe_number(fmt.get("bit_rate"), int, 0) / 1000, 1),
+        }
+        if not video_stream:
+            result["quality_risks"].append(
+                "No video stream found — file may be audio-only or corrupt"
+            )
+        result["technical_probe"] = technical_probe
+
+        # Complementary audio detail. setdefault means it can only ADD keys;
+        # it can never overwrite a field ffprobe already established.
         try:
-            import subprocess
-            cmd = [
-                "ffprobe", "-v", "quiet", "-print_format", "json",
-                "-show_format", "-show_streams", str(path),
-            ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-            if proc.returncode == 0:
-                probe_data = json.loads(proc.stdout)
-                fmt = probe_data.get("format", {})
-                streams = probe_data.get("streams", [])
-                video_stream = next((s for s in streams if s.get("codec_type") == "video"), {})
-                audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), {})
-                result["technical_probe"] = {
-                    "duration_seconds": float(fmt.get("duration", 0)),
-                    "resolution": f"{video_stream.get('width', '?')}x{video_stream.get('height', '?')}",
-                    "fps": _parse_fps(video_stream.get("r_frame_rate", "0/1")),
-                    "codec": video_stream.get("codec_name", "unknown"),
-                    "audio_codec": audio_stream.get("codec_name", ""),
-                    "sample_rate": int(audio_stream.get("sample_rate", 0)) if audio_stream else 0,
-                    "channels": int(audio_stream.get("channels", 0)) if audio_stream else 0,
-                    "file_size_bytes": int(fmt.get("size", 0)),
-                    "bitrate_kbps": round(int(fmt.get("bit_rate", 0)) / 1000, 1),
-                }
+            audio_probe = tool_registry.get("audio_probe") if tool_registry else None
+            if audio_probe and has_audio:
+                probe_result = audio_probe.execute({"input_path": str(path)})
+                if probe_result.success and isinstance(probe_result.data, dict):
+                    for key, value in probe_result.data.items():
+                        technical_probe.setdefault(key, value)
         except Exception as e:
-            logger.warning("ffprobe failed for %s: %s", path, e)
-            result["quality_risks"].append(f"Could not probe file: {e}")
+            logger.warning("audio_probe (complementary) failed for %s: %s", path, e)
+    else:
+        # ffprobe unavailable — fall back to audio_probe so a duration is still
+        # recorded, but say plainly that video metadata could not be determined
+        # rather than presenting audio-shaped data as a video probe.
+        result["quality_risks"].append(
+            "Could not probe video metadata (ffprobe unavailable or failed) — "
+            "resolution, frame rate and codec are unknown"
+        )
+        try:
+            audio_probe = tool_registry.get("audio_probe") if tool_registry else None
+            if audio_probe:
+                probe_result = audio_probe.execute({"input_path": str(path)})
+                if probe_result.success and isinstance(probe_result.data, dict):
+                    result["technical_probe"] = dict(probe_result.data)
+        except Exception as e:
+            logger.warning("audio_probe fallback failed for %s: %s", path, e)
 
-    # Sample frames
+    # Sample frames. `strategy` is REQUIRED by frame_sampler's input schema;
+    # omitting it raised KeyError('strategy'), which was swallowed and left
+    # representative_frames silently empty. "timestamps" is the strategy this
+    # call has always supplied data for.
+    #
+    # Frames go to the project workspace, NEVER beside the source: raw source
+    # media directories (often synced archives) are read-only input.
     try:
-        frame_sampler = tool_registry.get("frame_sampler")
+        frame_sampler = tool_registry.get("frame_sampler") if tool_registry else None
         if frame_sampler:
-            duration = result["technical_probe"].get("duration_seconds", 0)
-            timestamps = _sample_timestamps(duration, count=4)
-            sample_result = frame_sampler.execute({
-                "input_path": str(path),
-                "timestamps": timestamps,
-                "output_dir": str(path.parent / ".source_review_frames"),
-            })
-            if sample_result.success:
-                result["representative_frames"] = sample_result.data.get("frame_paths", [])
+            if frames_root is None:
+                result["quality_risks"].append(
+                    "Frame sampling skipped: no project workspace provided "
+                    "(context['project_dir']) — refusing to write beside the source media"
+                )
+            else:
+                frames_dir = Path(frames_root) / _source_review_id(path)
+                try:
+                    frames_dir.mkdir(parents=True, exist_ok=True)
+                except OSError as e:
+                    frames_dir = None
+                    result["quality_risks"].append(
+                        f"Frame sampling skipped: workspace not writable ({e}) — "
+                        "refusing to fall back to the source directory"
+                    )
+                if frames_dir is not None:
+                    duration = result["technical_probe"].get("duration_seconds", 0)
+                    timestamps = _sample_timestamps(duration, count=4)
+                    sample_result = frame_sampler.execute({
+                        "input_path": str(path),
+                        "strategy": "timestamps",
+                        "timestamps": timestamps,
+                        "output_dir": str(frames_dir),
+                    })
+                    if sample_result.success:
+                        # frame_sampler returns data["frames"] = [{path, timestamp_seconds, index}].
+                        # The artifact schema wants a list of path strings.
+                        frames = (sample_result.data or {}).get("frames", [])
+                        result["representative_frames"] = [
+                            f["path"] for f in frames if isinstance(f, dict) and f.get("path")
+                        ]
+                        if not result["representative_frames"]:
+                            result["quality_risks"].append(
+                                "Frame sampling returned no frames — no representative frames available"
+                            )
+                    else:
+                        result["quality_risks"].append(
+                            f"Frame sampling failed: {sample_result.error}"
+                        )
     except Exception as e:
         logger.warning("frame_sampler failed for %s: %s", path, e)
+        result["quality_risks"].append(f"Frame sampling failed: {e}")
 
-    # Quality risk assessment
+    # Quality risk assessment — now based on the real video dimensions.
     probe = result["technical_probe"]
     if probe:
-        res = probe.get("resolution", "")
-        if res and "x" in res:
-            try:
-                w, h = res.split("x")
-                if int(w) < 720 or int(h) < 480:
-                    result["quality_risks"].append(f"Low resolution ({res}) — may appear pixelated in final output")
-            except ValueError:
-                pass
+        w = probe.get("width", 0)
+        h = probe.get("height", 0)
+        if w and h and (w < 720 or h < 480):
+            result["quality_risks"].append(
+                f"Low resolution ({w}x{h}) — may appear pixelated in final output"
+            )
         if probe.get("channels", 0) == 1:
             result["quality_risks"].append("Mono audio — consider if stereo output is expected")
-        if probe.get("duration_seconds", 0) < 3:
+        if 0 < probe.get("duration_seconds", 0) < 3:
             result["quality_risks"].append("Very short clip (<3s) — limited usability")
 
     return result
@@ -132,31 +245,23 @@ def _probe_audio(path: Path, tool_registry: Any) -> dict[str, Any]:
 
     # Fallback ffprobe
     if not result["technical_probe"]:
-        try:
-            import subprocess
-            cmd = [
-                "ffprobe", "-v", "quiet", "-print_format", "json",
-                "-show_format", "-show_streams", str(path),
-            ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-            if proc.returncode == 0:
-                probe_data = json.loads(proc.stdout)
-                fmt = probe_data.get("format", {})
-                stream = next(
-                    (s for s in probe_data.get("streams", []) if s.get("codec_type") == "audio"),
-                    {},
-                )
-                result["technical_probe"] = {
-                    "duration_seconds": float(fmt.get("duration", 0)),
-                    "audio_codec": stream.get("codec_name", "unknown"),
-                    "sample_rate": int(stream.get("sample_rate", 0)),
-                    "channels": int(stream.get("channels", 0)),
-                    "file_size_bytes": int(fmt.get("size", 0)),
-                    "bitrate_kbps": round(int(fmt.get("bit_rate", 0)) / 1000, 1),
-                }
-        except Exception as e:
-            logger.warning("ffprobe failed for audio %s: %s", path, e)
-            result["quality_risks"].append(f"Could not probe audio: {e}")
+        probe_data = _ffprobe_json(path)
+        if probe_data is None:
+            result["quality_risks"].append("Could not probe audio")
+        else:
+            fmt = probe_data.get("format", {})
+            stream = next(
+                (st for st in probe_data.get("streams", []) if st.get("codec_type") == "audio"),
+                {},
+            )
+            result["technical_probe"] = {
+                "duration_seconds": _safe_number(fmt.get("duration"), float, 0.0),
+                "audio_codec": stream.get("codec_name", "unknown"),
+                "sample_rate": _safe_number(stream.get("sample_rate"), int, 0),
+                "channels": _safe_number(stream.get("channels"), int, 0),
+                "file_size_bytes": _safe_number(fmt.get("size"), int, 0),
+                "bitrate_kbps": round(_safe_number(fmt.get("bit_rate"), int, 0) / 1000, 1),
+            }
 
     return result
 
@@ -188,16 +293,33 @@ def _probe_image(path: Path) -> dict[str, Any]:
 
 
 def _transcribe_if_available(
-    path: Path, media_type: str, tool_registry: Any
+    path: Path, media_type: str, tool_registry: Any,
+    workspace_dir: Optional[Path] = None,
 ) -> Optional[str]:
-    """Attempt transcription for video/audio files."""
+    """Attempt transcription for video/audio files.
+
+    Never writes beneath the source media's parent directory: the transcript
+    side-file goes to the project workspace or a temp dir.
+    """
     if media_type not in ("video", "audio"):
         return None
 
     try:
         transcriber = tool_registry.get("transcriber")
         if transcriber and transcriber.get_status().value == "available":
-            result = transcriber.execute({"input_path": str(path)})
+            # The transcriber writes a `<stem>_transcript.json` side-file to its
+            # output_dir, which DEFAULTS to the input file's parent — mutating
+            # the source media directory. Route it to the workspace when one is
+            # available, otherwise to a throwaway temp dir; the summary below is
+            # built from the returned data either way.
+            if workspace_dir is not None:
+                side_dir = Path(workspace_dir) / "source_review_transcripts" / _source_review_id(path)
+            else:
+                side_dir = Path(tempfile.mkdtemp(prefix="openmontage_smr_"))
+            result = transcriber.execute({
+                "input_path": str(path),
+                "output_dir": str(side_dir),
+            })
             if result.success:
                 text = result.data.get("text", "")
                 if text:
@@ -222,6 +344,11 @@ def review_source_media(
     Args:
         files: Paths to user-supplied media files.
         context: Dict with optional keys like 'pipeline_type', 'project_dir'.
+            'project_dir' is the project workspace root; generated evidence
+            (representative frames, transcript side-files) is written beneath
+            `<project_dir>/artifacts/`. Without it, frame extraction is
+            SKIPPED with an explicit quality-risk warning — the source media
+            directory is never written to.
         tool_registry: The tool registry instance (for accessing analysis tools).
 
     Returns:
@@ -236,6 +363,18 @@ def review_source_media(
             tool_registry = registry
         except Exception:
             pass
+
+    # Generated analysis evidence (frames, transcript side-files) is written
+    # under the project workspace — `context["project_dir"]`, the documented
+    # optional key. Source media directories are READ-ONLY input: nothing is
+    # ever created, modified or deleted beneath a source file's parent as a
+    # side effect of review.
+    project_dir = context.get("project_dir") if isinstance(context, dict) else None
+    workspace_dir: Optional[Path] = None
+    frames_root: Optional[Path] = None
+    if project_dir:
+        workspace_dir = Path(project_dir) / "artifacts"
+        frames_root = workspace_dir / "source_review_frames"
 
     reviewed_files: list[dict[str, Any]] = []
     all_implications: list[str] = []
@@ -259,7 +398,7 @@ def review_source_media(
 
         # Probe based on media type
         if media_type == "video":
-            probe_data = _probe_video(file_path, tool_registry)
+            probe_data = _probe_video(file_path, tool_registry, frames_root=frames_root)
         elif media_type == "audio":
             probe_data = _probe_audio(file_path, tool_registry)
         else:
@@ -270,7 +409,9 @@ def review_source_media(
         entry["representative_frames"] = probe_data.get("representative_frames", [])
 
         # Attempt transcription for audio/video
-        transcript = _transcribe_if_available(file_path, media_type, tool_registry)
+        transcript = _transcribe_if_available(
+            file_path, media_type, tool_registry, workspace_dir=workspace_dir
+        )
         if transcript:
             entry["transcript_summary"] = transcript
 
