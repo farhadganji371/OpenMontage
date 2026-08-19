@@ -1,0 +1,376 @@
+name: boiler-lesson
+version: "1.0"
+description: >
+  Long-form technical training lesson built from an instructor's own recorded footage.
+  Derived from the hybrid pipeline (source footage primary, small designed support layer),
+  but governed by training-first editorial policy instead of retention heuristics: the
+  instructor's real voice is never replaced, protected technical segments are never trimmed
+  automatically, no technical fact is ever generated, and the lesson timeline is composed
+  by FFmpeg rather than rendered frame-by-frame through Remotion.
+category: hybrid
+stability: beta
+default_checkpoint_policy: guided
+
+orchestration:
+  mode: executive-producer
+  skill: pipelines/boiler-lesson/executive-producer
+  budget_default_usd: 0.00
+  max_revisions_per_stage: 3
+  max_send_backs: 3
+  max_wall_time_minutes: 180
+
+extensions:
+  custom_scripts: true
+  custom_playbooks: true
+  custom_skills: true
+  custom_tools: false
+
+required_skills:
+  - creative/technical-training
+  - pipelines/boiler-lesson/executive-producer
+  - pipelines/boiler-lesson/idea-director
+  - pipelines/boiler-lesson/ingest-director
+  - pipelines/boiler-lesson/lesson-director
+  - pipelines/boiler-lesson/selection-director
+  - pipelines/boiler-lesson/compose-director
+  - pipelines/hybrid/publish-director
+  - meta/reviewer
+  - meta/checkpoint-protocol
+
+compatible_playbooks:
+  recommended:
+    - boiler-academy
+  custom_allowed: false
+
+stages:
+  # ---------------------------------------------------------------- G1
+  - name: idea
+    skill: pipelines/boiler-lesson/idea-director
+    produces:
+      - brief
+      - decision_log
+    tools_available:
+      - video_analyzer
+      - audio_probe
+    checkpoint_required: true
+    human_approval_default: true
+    review_focus:
+      - Lesson type and structure (F.L.A.M.E. or topic chapters) match what the footage can support
+      - Source files in scope are listed explicitly; excluded files carry a reason
+      - "render_runtime is locked and logged as a render_runtime_selection decision"
+      - "render_runtime='ffmpeg' is the recommendation — a full-timeline Remotion render must not be chosen by default"
+      - No narration, TTS, music or generated imagery is proposed
+    success_criteria:
+      - Schema-valid brief artifact
+      - brief.metadata.boiler_academy names every source file and the locked runtime
+
+  - name: ingest
+    skill: pipelines/boiler-lesson/ingest-director
+    required_artifacts_in:
+      - brief
+    produces:
+      - source_media_review
+    required_tools:
+      - audio_probe
+    optional_tools:
+      - video_analyzer
+      - frame_sampler
+      - video_stitch
+    tools_available:
+      - audio_probe
+      - video_analyzer
+      - frame_sampler
+      - video_stitch
+    checkpoint_required: true
+    human_approval_default: false
+    review_focus:
+      - Every approved source file was genuinely probed — technical_probe is populated
+      - Quality risks are recorded specifically, including missing audio and sub-1080p sources
+      - Format/frame-rate differences between clips are surfaced rather than silently normalised
+      - Source files were not modified
+    success_criteria:
+      - Schema-valid source_media_review artifact
+      - Every file has reviewed=true and non-empty technical_probe
+
+  - name: transcribe
+    skill: pipelines/boiler-lesson/ingest-director
+    required_artifacts_in:
+      - source_media_review
+    produces:
+      - asset_manifest
+    required_tools:
+      - transcriber
+    tools_available:
+      - transcriber
+    checkpoint_required: true
+    human_approval_default: false
+    review_focus:
+      - Local offline STT only — no cloud or paid provider
+      - Word timestamps are present
+      - Model, device, compute type and any GPU fallback reason are recorded
+    success_criteria:
+      - A word-timestamped transcript exists for every source file with an audio stream
+      - Transcript paths are registered in the asset_manifest
+
+  - name: analyse
+    skill: pipelines/boiler-lesson/selection-director
+    required_artifacts_in:
+      - source_media_review
+      - asset_manifest
+    produces:
+      - scene_plan
+    optional_tools:
+      - silence_cutter
+      - scene_detect
+      - audio_energy
+      - frame_sampler
+    tools_available:
+      - silence_cutter
+      - scene_detect
+      - audio_energy
+      - frame_sampler
+    checkpoint_required: true
+    human_approval_default: false
+    review_focus:
+      - "silence_cutter was used with mode=mark only — never mode=remove or mode=speed_up"
+      - Visual-change and transcript-gap evidence is recorded alongside audio silence
+      - Nothing was cut, trimmed or written over the source media
+    success_criteria:
+      - Analysis evidence is recorded in scene_plan.metadata.boiler_academy.analysis
+      - No destructive operation was performed
+
+  # ---------------------------------------------------------------- G2
+  - name: lesson_plan
+    skill: pipelines/boiler-lesson/lesson-director
+    required_artifacts_in:
+      - scene_plan
+      - asset_manifest
+    optional_artifacts_in:
+      - brief
+    produces:
+      - scene_plan
+    optional_tools:
+      - scene_detect
+      - frame_sampler
+    tools_available:
+      - scene_detect
+      - frame_sampler
+    checkpoint_required: true
+    human_approval_default: true
+    review_focus:
+      - Chapter boundaries follow the teaching, not a clock or clip boundaries
+      - Chapter titles assert no component the transcript does not identify
+      - F.L.A.M.E. stages the footage does not cover are recorded as absent, not invented
+      - Protected segments are seeded before any selection work begins
+      - All timings are measured from transcript and probe data, never estimated
+    success_criteria:
+      - Schema-valid scene_plan artifact
+      - Every chapter carries measured start/end seconds and a provenance reference
+
+  # ---------------------------------------------------------------- G3
+  - name: footage_selection
+    skill: pipelines/boiler-lesson/selection-director
+    required_artifacts_in:
+      - scene_plan
+      - asset_manifest
+    produces:
+      - edit_decisions
+    tools_available: []
+    checkpoint_required: true
+    human_approval_default: true
+    review_focus:
+      - "MANDATORY GATE — no destructive trim may occur before this checkpoint is approved"
+      - Every dead-time proposal cites its signals and is classified corroborated / low_confidence / insufficient
+      - Proposals overlapping a protected segment are discarded and reported, not downgraded
+      - Unavailable signals are reported as unavailable, never inferred or counted
+      - No proposal is justified by pacing, retention, variety or a target duration
+      - Removal totals and resulting duration are reported plainly
+    success_criteria:
+      - Schema-valid edit_decisions artifact containing proposals only
+      - No frame of source media has been removed
+
+  - name: rough_cut
+    skill: pipelines/boiler-lesson/selection-director
+    required_artifacts_in:
+      - edit_decisions
+    produces:
+      - render_report
+    required_tools:
+      - video_compose
+    optional_tools:
+      - video_trimmer
+      - video_stitch
+    tools_available:
+      - video_compose
+      - video_trimmer
+      - video_stitch
+    checkpoint_required: true
+    human_approval_default: false
+    review_focus:
+      - G3 was approved with human_approved=True before this stage ran
+      - No approved cut overlaps a protected segment still marked approved_for_trim=false
+      - "render_runtime is still 'ffmpeg' — the lesson timeline did not go through Remotion"
+      - Source files are unmodified; output written to a new path
+    success_criteria:
+      - Rough-cut file exists and passes ffprobe validation
+      - Protected segments are present in the rough cut at full length
+
+  # ---------------------------------------------------------------- G4
+  - name: enhancements
+    skill: pipelines/boiler-lesson/compose-director
+    required_artifacts_in:
+      - render_report
+      - scene_plan
+    produces:
+      - asset_manifest
+    optional_tools:
+      - diagram_gen
+      - frame_sampler
+      - video_compose
+      - composition_validator
+    tools_available:
+      - diagram_gen
+      - frame_sampler
+      - video_compose
+      - composition_validator
+    checkpoint_required: true
+    human_approval_default: true
+    review_focus:
+      - Existing routes were used — overlay operation, Remotion callout/text components, diagram_gen
+      - Every callout carries provenance to a transcript timestamp, instructor note or source document
+      - "provenance='unverified' blocks this gate"
+      - Callout placement was checked against a frame sampled from its own time window
+      - No technical measurement, fault cause, specification or component identification was generated
+    success_criteria:
+      - Every callout is individually approved by the instructor
+      - No unapproved callout is carried forward
+
+  - name: captions
+    skill: pipelines/boiler-lesson/compose-director
+    required_artifacts_in:
+      - asset_manifest
+    produces:
+      - asset_manifest
+    required_tools:
+      - subtitle_gen
+    tools_available:
+      - subtitle_gen
+    checkpoint_required: true
+    human_approval_default: false
+    review_focus:
+      - Corrections fix transcription errors only and never change what the instructor said
+      - Line breaks fall at semantic boundaries rather than relying on auto-wrap
+      - Canonical subtitle fields are used (font_size and vertical_margin in video pixels)
+    success_criteria:
+      - Subtitle file exists and aligns with the approved cut
+
+  - name: audio
+    skill: pipelines/boiler-lesson/compose-director
+    required_artifacts_in:
+      - render_report
+    produces:
+      - asset_manifest
+    required_tools:
+      - audio_mixer
+    optional_tools:
+      - audio_enhance
+      - audio_probe
+    tools_available:
+      - audio_mixer
+      - audio_enhance
+      - audio_probe
+    checkpoint_required: true
+    human_approval_default: false
+    review_focus:
+      - The instructor's own voice is preserved — never replaced, re-timed or synthesised
+      - No music and no sound effects
+      - Loudness normalised toward -16 LUFS with true peak at or below -1.5 dBTP
+    success_criteria:
+      - Levelled audio exists and measures within tolerance
+
+  - name: compose
+    skill: pipelines/boiler-lesson/compose-director
+    required_artifacts_in:
+      - edit_decisions
+      - asset_manifest
+    optional_artifacts_in:
+      - scene_plan
+    produces:
+      - render_report
+      - final_review
+    required_tools:
+      - video_compose
+    optional_tools:
+      - video_stitch
+      - composition_validator
+      - color_grade
+    tools_available:
+      - video_compose
+      - video_stitch
+      - composition_validator
+      - color_grade
+    checkpoint_required: true
+    human_approval_default: false
+    review_focus:
+      - "render_runtime in edit_decisions matches what was locked at G1 — a silent swap is a CRITICAL governance violation"
+      - "This pipeline locks render_runtime='ffmpeg'; hyperframes and a full-timeline Remotion render are both rejected for long lessons and the constraint must be surfaced, not assumed"
+      - Remotion is used only for short graphic segments stitched into the FFmpeg timeline
+      - Encode passes were counted and justified — no unnecessary transcode
+      - Output is 1920x1080 H.264 with AAC audio
+    success_criteria:
+      - Schema-valid render_report artifact
+      - Output file exists and passes ffprobe validation
+
+  # ---------------------------------------------------------------- G5
+  - name: qa
+    skill: meta/reviewer
+    required_artifacts_in:
+      - render_report
+    produces:
+      - final_review
+    optional_tools:
+      - visual_qa
+      - audio_probe
+      - frame_sampler
+    tools_available:
+      - visual_qa
+      - audio_probe
+      - frame_sampler
+    checkpoint_required: true
+    human_approval_default: true
+    review_focus:
+      - No protected segment is shorter in the output than in the source
+      - Chapters match the approved lesson_plan
+      - Every approved callout is present and every unapproved one is absent
+      - Subtitles are legible and do not collide with callouts
+      - Audio measures within tolerance and is still the instructor's voice
+      - Render evidence shows the FFmpeg path, not a full-timeline Remotion render
+    success_criteria:
+      - Schema-valid final_review artifact
+      - The instructor confirms the lesson is teachable as cut
+
+  # ---------------------------------------------------------------- G6
+  - name: publish
+    skill: pipelines/hybrid/publish-director
+    required_artifacts_in:
+      - final_review
+      - render_report
+    optional_artifacts_in:
+      - brief
+      - scene_plan
+    produces:
+      - publish_log
+    optional_tools:
+      - export_bundle
+    tools_available:
+      - export_bundle
+    checkpoint_required: true
+    human_approval_default: true
+    review_focus:
+      - Chapter markers are generated from the approved chapter list
+      - Description and metadata make no technical claim absent from the lesson
+      - The Workflow 2 handoff file is written and validates against its contract
+      - No clip, Shorts, Reels or TikTok logic appears anywhere in this pipeline
+    success_criteria:
+      - Schema-valid publish_log artifact
+      - handoff/workflow2_input.json exists alongside the export bundle

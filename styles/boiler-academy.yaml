@@ -1,0 +1,131 @@
+# Boiler Academy — long-form technical lesson playbook
+#
+# PROVENANCE OF COLOUR TOKENS (not invented):
+#   Source: "OneDrive/Farhad Business Hub/02 Boiler Academy/boiler_academy_email_assets (1)/"
+#           ba_email_brand.css  +  README.txt ("Brand Colours")
+#     --ba-navy         #002147   header / footer navy
+#     --ba-orange       #FF4500   CTA button
+#     --ba-orange-hover #D13C00   CTA hover
+#     --ba-blue         #1E90FF   accent blue
+#     --ba-text         #333333   body text (on light backgrounds)
+#     --ba-light        #F3F4F6   light grey section background
+#
+# UNRESOLVED — owner input required before this playbook is brand-final.
+# Every unresolved item is listed in `quality_rules` below so it cannot be
+# silently forgotten. Placeholders are neutral, NOT invented brand values.
+#   U1  Brand typeface: no font family is declared in any discovered asset.
+#       Placeholder: Inter (neutral, already used by other playbooks).
+#   U2  Logo file: two raster logos exist but are outside the repo and have no
+#       transparent-background/dark-background variant confirmed.
+#         "OneDrive/.../02 Boiler Academy/boiler academy logo design/
+#            Boiler Academy Logo 899x339.png"  and  "... 996x361.png"
+#   U3  On-card text colour: brand declares #333333 for light email surfaces
+#       only. #FFFFFF is used on navy cards as a contrast requirement, not as a
+#       declared brand token.
+#   U4  Intro / outro sting: no branded motion asset exists.
+#   U5  Lower-third / callout treatment: no existing spec.
+
+identity:
+  name: "Boiler Academy"
+  category: custom
+  mood: calm, authoritative, practical, safety-conscious
+  pace: deliberate
+  best_for: "Long-form technical training lessons cut from an instructor's own footage"
+
+visual_language:
+  color_palette:
+    primary: ["#002147", "#1E90FF"]
+    accent: ["#FF4500", "#D13C00"]
+    background: "#002147"
+    text: "#FFFFFF"
+    muted: "#F3F4F6"
+  composition: >
+    Real footage is primary and fills the frame. Graphics are chapter cards and
+    lower-third callouts only; they never crop or box the demonstration. Callouts
+    sit clear of the instructor's hands and of the component being shown.
+  texture: flat, no grain, no gradient wash over footage
+
+typography:
+  headings:
+    font: "Inter"          # U1 placeholder — brand typeface UNRESOLVED
+    weight: 700
+    tracking: "-0.01em"
+  body:
+    font: "Inter"          # U1 placeholder — brand typeface UNRESOLVED
+    weight: 400
+    line_height: 1.5
+  stat_card:
+    font: "Inter"          # U1 placeholder — brand typeface UNRESOLVED
+    weight: 700
+    size_multiplier: 2.0
+  scale_system: "major_second"
+  weight_matrix:
+    title: 700
+    heading: 700
+    body: 400
+    caption: 500
+
+motion:
+  transitions: [cut, fade]
+  animation_style: "minimal — fade in, hold, fade out. No bounce, no slide, no parallax."
+  pacing_rules:
+    min_scene_hold_seconds: 3.0
+    max_scene_hold_seconds: 3600
+    text_card_hold_seconds: 4.0
+    stat_card_hold_seconds: 4.0
+    transition_duration_seconds: 0.4
+  entrance: "fade in over 0.4s"
+  exit: "fade out over 0.4s"
+
+audio:
+  voice_style: "the instructor's own recorded voice — never synthesised, never replaced"
+  music_mood: "none"
+  music_volume: 0.0
+  sfx_style: "none"
+  ducking_threshold_db: 0
+
+asset_generation:
+  image_prompt_prefix: ""
+  diagram_style: "clean line diagram, navy on white, labels only where the source supports them"
+  consistency_anchors:
+    - "Navy (#002147) for chapter cards and callout backgrounds"
+    - "Orange (#FF4500) reserved for safety-critical emphasis only"
+    - "Blue (#1E90FF) for neutral informational callouts"
+    - "No generated photographic imagery — real footage or instructor-supplied images only"
+    - "No AI-generated depiction of any component, tool, or appliance"
+
+overlays:
+  key_term:
+    bg: "#002147"
+    text: "#FFFFFF"
+    radius: 4
+  stat_card:
+    bg: "#002147"
+    border: "#1E90FF"
+    text: "#FFFFFF"
+    radius: 6
+
+quality_rules:
+  - "UNRESOLVED U1: brand typeface not supplied — Inter is a neutral placeholder, not a brand value"
+  - "UNRESOLVED U2: logo files live outside the repository and have no confirmed dark-background variant"
+  - "UNRESOLVED U3: #FFFFFF on navy is a contrast requirement, not a declared brand token"
+  - "UNRESOLVED U4: no branded intro/outro motion asset exists"
+  - "UNRESOLVED U5: no lower-third or callout treatment has been specified by the owner"
+  - "Minimum contrast ratio 4.5:1 for all text over graphics"
+  - "Callouts must never cover the component, gauge, or hands being demonstrated"
+  - "Orange (#FF4500) is reserved for safety-critical emphasis and must not be used decoratively"
+  - "No music, no sound effects, no synthesised voice"
+  - "No pacing rule may shorten a protected technical segment"
+  - "Every on-screen technical value carries a provenance reference"
+
+chart_palette:
+  - "#1E90FF"
+  - "#002147"
+  - "#FF4500"
+  - "#333333"
+  - "#F3F4F6"
+
+color_rules:
+  harmony_type: "complementary"
+  contrast_validation: true
+  colorblind_safe: true

@@ -135,6 +135,7 @@ Pipeline type skills provide production guidance for specific video formats, ind
 |-------|------|-------------|
 | Short-Form | `creative/short-form.md` | TikTok, Reels, Shorts â€" vertical 9:16, under 60s |
 | Long-Form | `creative/long-form.md` | YouTube 10+ min â€" chapters, retention, end screens |
+| Technical Training | `creative/technical-training.md` | Long-form instructional lessons from an instructor's own footage — training-first editing, protected technical segments, provenance. **Overrides `creative/long-form.md` retention tactics.** |
 | Screen Recording | `creative/screen-recording.md` | Code walkthroughs, tutorials, software demos |
 | Animation Pipeline | `creative/animation-pipeline.md` | Motion graphics, easing, transitions, composition |
 | 3D World Generation | `creative/3d-world-generation.md` | Continuous Three.js terrain worlds with semantic regions, explicit blockout/production tiers, licensed GLTF/PBR assets, diagnostics, and deterministic camera paths |
@@ -253,6 +254,22 @@ Stage director skills teach the agent HOW to execute each pipeline stage. Each s
 | Edit Director | `pipelines/hybrid/edit-director.md` | `edit` | Anchor-cut-first workflow, layered support timing, readable variants |
 | Compose Director | `pipelines/hybrid/compose-director.md` | `compose` | Source/support balance checks, variant verification, coherent mix |
 | Publish Director | `pipelines/hybrid/publish-director.md` | `publish` | Master-vs-derivative packaging, source-mix metadata |
+
+### Boiler Lesson Pipeline (`pipelines/boiler-lesson/`) — v1.0
+
+Long-form technical training lessons cut from an instructor's own recorded footage.
+Requires `creative/technical-training.md`. FFmpeg-led spine; full-duration Remotion is not the default.
+
+| Skill | File | Stage | Key Capabilities |
+|-------|------|-------|-----------------|
+| **Executive Producer** | `pipelines/boiler-lesson/executive-producer.md` | `all` | **13-stage orchestration, six human gates, teaching-integrity and safety quality gates, Workflow 2 handoff contract** |
+| Idea Director | `pipelines/boiler-lesson/idea-director.md` | `idea` | Lesson scoping, source-file approval, `render_runtime`/`renderer_family` lock |
+| Ingest Director | `pipelines/boiler-lesson/ingest-director.md` | `ingest`, `transcribe` | Read-only source review, workspace routing, local STT model policy |
+| Lesson Director | `pipelines/boiler-lesson/lesson-director.md` | `lesson_plan` | Chapter structure from measured transcript, F.L.A.M.E. mapping without invention |
+| Selection Director | `pipelines/boiler-lesson/selection-director.md` | `analyse`, `footage_selection`, `rough_cut` | Protected-segment contract, evidence-fused dead-time proposals, mandatory pre-trim gate |
+| Compose Director | `pipelines/boiler-lesson/compose-director.md` | `enhancements`, `captions`, `audio`, `compose` | Provenance-checked callouts, canonical captions, encode-pass budgeting |
+
+Reuses `meta/reviewer` for `qa` and `pipelines/hybrid/publish-director` for `publish`.
 
 ### Avatar Spokesperson Pipeline (`pipelines/avatar-spokesperson/`) — v2.0
 
