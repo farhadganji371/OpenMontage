@@ -256,6 +256,19 @@ Stage director skills teach the agent HOW to execute each pipeline stage. Each s
 | Compose Director | `pipelines/hybrid/compose-director.md` | `compose` | Source/support balance checks, variant verification, coherent mix |
 | Publish Director | `pipelines/hybrid/publish-director.md` | `publish` | Master-vs-derivative packaging, source-mix metadata |
 
+### Boiler Academy Production Operations (`pipelines/boiler-academy-operations.md`)
+
+How the production agent responds to the one-line instruction printed by
+`scripts/boiler_academy.py`. Orchestrates the two Boiler Academy pipelines — resolve the
+project, resume from governed state, run one allowed stage, render the gate review sheet,
+stop. Never bypasses a gate, never modifies source media, never flips a validation flag.
+
+| Skill | File | When to Use |
+|-------|------|-------------|
+| Production Operations | `pipelines/boiler-academy-operations.md` | "Run Boiler Academy Lesson Production / Social Distribution for project <id>." |
+
+Operator guide: `docs/BOILER_ACADEMY_OPERATIONS.md`.
+
 ### Boiler Social Pipeline (`pipelines/boiler-social/`) — v1.0
 
 Short vertical clips (30–90s) cut from an APPROVED Boiler Academy lesson. The parent

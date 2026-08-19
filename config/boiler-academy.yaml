@@ -1,0 +1,78 @@
+# Boiler Academy Production Operations — operator defaults
+#
+# Read by scripts/boiler_academy.py so intake stays short. Nothing here is a
+# creative decision: the production agent still makes those at the `idea` stage.
+# No credentials, no endpoints, no external services.
+
+version: "1.0"
+
+project:
+  # New projects are created as <prefix><lesson-id>. `status` also matches on
+  # pipeline_type, so projects created before this convention still appear.
+  prefix: "ba-"
+  social_suffix: "-social"
+  lesson_pipeline: "boiler-lesson"
+  social_pipeline: "boiler-social"
+  lesson_playbook: "boiler-academy"
+  social_playbook: "boiler-academy-social"
+
+defaults:
+  instructor: "Farhad Ganji"
+  audience: "gas engineers, plumbers, apprentices and heating professionals"
+  lesson_output_profile: "youtube_landscape"     # 1920x1080
+  social_output_profile: "youtube_shorts"        # 1080x1920, shared with reels/tiktok
+  social_platforms:
+    - youtube_shorts
+    - instagram_reels
+    - tiktok
+
+# Operator-facing labels. All five route to the SAME boiler-lesson pipeline —
+# they are metadata, not separate pipelines.
+lesson_types:
+  technical:
+    label: "Technical lesson"
+    lesson_type: "diagnostic"
+    structure: "flame"
+    technical: true
+  general-training:
+    label: "General training lesson"
+    lesson_type: "component"
+    structure: "chapters"
+    technical: true
+  talking-head:
+    label: "Talking-head / explanation"
+    lesson_type: "theory"
+    structure: "chapters"
+    technical: false
+  platform-update:
+    label: "Platform / welcome / update"
+    lesson_type: "regulation"
+    structure: "chapters"
+    technical: false
+  mixed:
+    label: "Mixed lesson"
+    lesson_type: "mixed"
+    structure: "chapters"
+    technical: true
+
+# OWNER-CONTROLLED. These never flip automatically because a production
+# succeeded. Change them only after the corresponding deferred validation
+# actually passes, and record the evidence in engineering/.
+validation:
+  technical_lesson_validation: PENDING
+  technical_social_validation: PENDING
+  banner: "TECHNICAL BEHAVIOURAL VALIDATION PENDING"
+  detail_lesson: >
+    Protected-segment and technical-callout behaviour has not been validated on
+    real technical footage. Review G3 (footage selection) and G4 (enhancements)
+    carefully.
+  detail_social: >
+    Protected-segment handling in clips has not been validated on real technical
+    footage. Review G2 (candidates and hooks) and G3 (framing) carefully.
+
+delivery:
+  # OPS-4: pointers, not copies. Canonical media stays under renders/.
+  mode: "pointers"
+  manifest: "delivery/MANIFEST.md"
+  lesson_record: "delivery/lesson-master.json"
+  social_record: "delivery/social-master.json"
