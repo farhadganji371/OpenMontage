@@ -1,0 +1,301 @@
+name: boiler-social
+version: "1.0"
+description: >
+  Social clip factory for Boiler Academy. Takes an already APPROVED Workflow 1 lesson and
+  produces 30-90s vertical clips for YouTube Shorts, Instagram Reels and TikTok. The parent
+  lesson is immutable input, verified by SHA-256 and never modified or re-transcribed.
+  Pacing is distribution-first; technical meaning stays training-first. Hooks are extractive
+  (verbatim instructor wording with transcript provenance) or clearly-labelled editorial
+  titles - never fabricated quotes. FFmpeg renders the clip body; Remotion is limited to
+  short title or CTA cards.
+category: custom
+stability: beta
+default_checkpoint_policy: guided
+
+orchestration:
+  mode: executive-producer
+  skill: pipelines/boiler-social/executive-producer
+  budget_default_usd: 0.00
+  max_revisions_per_stage: 3
+  max_send_backs: 3
+  max_wall_time_minutes: 60
+
+extensions:
+  custom_scripts: true
+  custom_playbooks: true
+  custom_skills: true
+  custom_tools: false
+
+required_skills:
+  - creative/social-distribution
+  - creative/technical-training
+  - pipelines/boiler-social/executive-producer
+  - pipelines/boiler-social/idea-director
+  - pipelines/boiler-social/intake-director
+  - pipelines/boiler-social/candidate-director
+  - pipelines/boiler-social/framing-director
+  - pipelines/boiler-social/compose-director
+  - pipelines/clip-factory/publish-director
+  - meta/reviewer
+  - meta/checkpoint-protocol
+
+compatible_playbooks:
+  recommended:
+    - boiler-academy-social
+  also_works:
+    - boiler-academy
+  custom_allowed: false
+
+stages:
+  - name: idea
+    skill: pipelines/boiler-social/idea-director
+    produces:
+      - brief
+      - decision_log
+    tools_available: []
+    checkpoint_required: true
+    human_approval_default: false
+    review_focus:
+      - Platform targets, clip-count target and duration band are stated
+      - "render_runtime and renderer_family are locked and logged as a render_runtime_selection decision"
+      - "render_runtime='ffmpeg' is the recommendation for the clip body; Remotion is limited to short cards"
+      - One 1080x1920 master is planned for platforms whose profiles genuinely agree
+      - No music, no synthetic voice, no generated imagery is proposed
+    success_criteria:
+      - Schema-valid brief artifact
+      - brief.metadata.boiler_social carries platforms, duration band and the locked runtime
+
+  # ---------------------------------------------------------------- G1
+  - name: intake
+    skill: pipelines/boiler-social/intake-director
+    required_artifacts_in:
+      - brief
+    produces:
+      - brief
+    required_tools:
+      - audio_probe
+    optional_tools:
+      - video_analyzer
+    tools_available:
+      - audio_probe
+      - video_analyzer
+    checkpoint_required: true
+    human_approval_default: true
+    review_focus:
+      - The approved parent lesson is resolved and its SHA-256 computed and recorded
+      - The parent is treated as read-only; nothing is written beside it
+      - "Handoff fields are labelled from_workflow1_artifact / computed_at_intake / absent - never invented"
+      - "Absent protected-segment data is reported with its consequence (manual screening at G2)"
+      - "The approved transcript is authoritative - transcriber must NOT appear in this pipeline"
+      - A parent with no audio or no speech is classified insufficient, not forced through
+    success_criteria:
+      - Parent identity with SHA-256 recorded in brief.metadata.boiler_social.parent
+      - Every handoff field carries an explicit source state
+
+  - name: candidates
+    skill: pipelines/boiler-social/candidate-director
+    required_artifacts_in:
+      - brief
+    produces:
+      - script
+    optional_tools:
+      - scene_detect
+      - audio_energy
+      - frame_sampler
+    tools_available:
+      - scene_detect
+      - audio_energy
+      - frame_sampler
+    checkpoint_required: true
+    human_approval_default: false
+    review_focus:
+      - Candidates derive from the approved transcript - no re-transcription occurred
+      - Windows start and end on sentence boundaries
+      - Scoring records each signal's contribution, not just a total
+      - Audio energy is ranking evidence only; calm candidates are not penalised
+      - Self-containment checks are recorded per candidate, with reasons
+    success_criteria:
+      - Schema-valid script artifact listing candidates with evidence
+      - Every candidate records its protected-segment interaction
+
+  # ---------------------------------------------------------------- G2
+  - name: selection
+    skill: pipelines/boiler-social/candidate-director
+    required_artifacts_in:
+      - script
+    produces:
+      - script
+    tools_available: []
+    checkpoint_required: true
+    human_approval_default: true
+    review_focus:
+      - "SAFETY-CRITICAL GATE - this is where a clip could misrepresent the teaching"
+      - Every type A hook is verbatim and verifies as a substring of the approved transcript
+      - Every type B editorial title is presented as a title, never as an instructor quotation
+      - No fabricated quote - no paraphrase in quote marks, no merged fragments, no strengthened certainty
+      - Candidates partially overlapping a protected segment are rejected unless a human extends or excludes them
+      - No prohibited transformation - context removal, warning separation, misleading measurement order, invented values, certainty inflation, altered conclusions
+      - Rejected candidates are reported with reasons, not silently dropped
+    success_criteria:
+      - Every selected clip carries hook type, hook text and (for extractive) transcript provenance
+      - Every protected-segment interaction is explicitly decided
+
+  # ---------------------------------------------------------------- G3
+  - name: framing
+    skill: pipelines/boiler-social/framing-director
+    required_artifacts_in:
+      - script
+    produces:
+      - scene_plan
+    required_tools:
+      - frame_sampler
+    optional_tools:
+      - auto_reframe
+      - video_analyzer
+    tools_available:
+      - frame_sampler
+      - auto_reframe
+      - video_analyzer
+    checkpoint_required: true
+    human_approval_default: true
+    review_focus:
+      - "Tier 1 is claimed ONLY when face_tracker genuinely reports available; otherwise Tier 1 is recorded unavailable with the reason"
+      - "A centre crop is never labelled intelligent reframe, automatic tracking or smart reframe"
+      - Frames are sampled from the clip's own window (start, middle, end) - not from the lesson opening
+      - "Nothing essential is cropped out: faces, measurement displays, hands and tools, the demonstrated component, on-screen labels, safety information"
+      - Padding is used whenever a safe crop cannot be demonstrated
+      - Portrait sources are not converted; no stretching anywhere
+    success_criteria:
+      - Schema-valid scene_plan artifact
+      - Every clip records tier, mode, reason, tier1_available and guaranteed_visible
+
+  - name: assets
+    skill: pipelines/boiler-social/compose-director
+    required_artifacts_in:
+      - scene_plan
+    produces:
+      - asset_manifest
+    required_tools:
+      - subtitle_gen
+    optional_tools:
+      - audio_mixer
+      - audio_enhance
+    tools_available:
+      - subtitle_gen
+      - audio_mixer
+      - audio_enhance
+    checkpoint_required: true
+    human_approval_default: false
+    review_focus:
+      - Captions are sliced from the approved transcript and re-timed to clip-relative zero
+      - Exact technical wording is preserved - no tightening, no paraphrase, no grammar cleanup
+      - The Workflow 1 corrections glossary is reused
+      - No music, no sound effects, no synthetic voice
+    success_criteria:
+      - Per-clip subtitle file exists with correct clip-relative timing
+
+  - name: edit
+    skill: pipelines/boiler-social/compose-director
+    required_artifacts_in:
+      - scene_plan
+      - asset_manifest
+    produces:
+      - edit_decisions
+    tools_available: []
+    checkpoint_required: true
+    human_approval_default: false
+    review_focus:
+      - "render_runtime and renderer_family carried forward unchanged from the idea lock"
+      - Caption spec uses canonical fields; font_size and vertical_margin are video pixels
+      - Captions clear the platform safe zones and do not collide with source burned-in captions
+      - The hook never opens by cutting away a premise or separating a warning from its instruction
+      - CTA never interrupts an explanation and never sits inside a protected segment
+    success_criteria:
+      - Schema-valid edit_decisions artifact per clip
+      - compose_target sets the vertical geometry without stretching
+
+  - name: compose
+    skill: pipelines/boiler-social/compose-director
+    required_artifacts_in:
+      - edit_decisions
+      - asset_manifest
+    produces:
+      - render_report
+      - final_review
+    required_tools:
+      - video_compose
+    optional_tools:
+      - video_trimmer
+      - video_stitch
+      - remotion_caption_burn
+    tools_available:
+      - video_compose
+      - video_trimmer
+      - video_stitch
+      - remotion_caption_burn
+    checkpoint_required: true
+    human_approval_default: false
+    review_focus:
+      - "render_runtime in edit_decisions matches what was locked at idea - a silent swap is a CRITICAL governance violation"
+      - "This pipeline uses render_runtime='ffmpeg' for the clip body; hyperframes and a full-clip Remotion render are both rejected and the constraint must be surfaced, not assumed"
+      - Remotion is limited to short title or CTA cards stitched into the FFmpeg timeline
+      - Encode passes counted and justified - two full-clip passes is the target
+      - "One 1080x1920 master serves platforms whose profiles agree; no byte-identical duplicates"
+    success_criteria:
+      - Schema-valid render_report artifact
+      - Every clip output exists at 1080x1920 and passes ffprobe validation
+
+  - name: qa
+    skill: pipelines/boiler-social/compose-director
+    required_artifacts_in:
+      - render_report
+    produces:
+      - final_review
+    optional_tools:
+      - visual_qa
+      - audio_probe
+      - frame_sampler
+    tools_available:
+      - visual_qa
+      - audio_probe
+      - frame_sampler
+    checkpoint_required: true
+    human_approval_default: false
+    review_focus:
+      - Parent lesson SHA-256 re-verified unchanged since G1
+      - Output decodes cleanly at the target geometry with the instructor's real voice
+      - Captions legible, inside the safe band, not colliding with source captions
+      - The guaranteed_visible list approved at G3 actually holds on sampled frames
+      - Protected segments present at full length and unaltered
+      - Hook text matches the approved hook; extractive hooks still verify against the transcript
+      - Output SHA-256 computed and recorded
+    success_criteria:
+      - Schema-valid final_review artifact
+      - Findings route back to the owning stage rather than being waived
+
+  # ---------------------------------------------------------------- G4
+  - name: publish
+    skill: pipelines/clip-factory/publish-director
+    required_artifacts_in:
+      - final_review
+      - render_report
+    optional_artifacts_in:
+      - brief
+      - script
+    produces:
+      - publish_log
+    optional_tools:
+      - export_bundle
+    tools_available:
+      - export_bundle
+    checkpoint_required: true
+    human_approval_default: true
+    review_focus:
+      - Per-platform metadata differs where the platform differs; the master render is shared where profiles agree
+      - Titles and descriptions make no technical claim absent from the clip
+      - CTA wording fits the actual clip
+      - Every clip record carries parent hash, hook provenance, reframe mode, output hash and QA result
+      - "No external posting occurs - this pipeline packages publish-ready output only"
+    success_criteria:
+      - Schema-valid publish_log artifact
+      - Export bundle contains each approved clip with its per-platform metadata

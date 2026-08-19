@@ -1,0 +1,132 @@
+# Boiler Academy — social clip playbook (Workflow 2)
+#
+# Inherits its identity from styles/boiler-academy.yaml. Only the values that
+# genuinely differ for a 1080x1920 mobile clip are changed here: caption scale,
+# safe zones, and pacing tolerance.
+#
+# PROVENANCE OF COLOUR TOKENS — identical to the Workflow 1 playbook, taken from
+#   "OneDrive/Farhad Business Hub/02 Boiler Academy/boiler_academy_email_assets (1)/"
+#   ba_email_brand.css + README.txt ("Brand Colours"). Nothing new was invented.
+#     --ba-navy #002147 | --ba-orange #FF4500 | --ba-orange-hover #D13C00
+#     --ba-blue #1E90FF | --ba-text #333333   | --ba-light #F3F4F6
+#
+# UNRESOLVED — the same five Workflow 1 items remain unresolved and are NOT
+# resolved here. Social output may use safe existing tokens without claiming any
+# of these is a final brand standard.
+#   U1 brand typeface            (placeholder: Inter)
+#   U2 dark-background logo variant
+#   U3 on-card text colour       (#FFFFFF used for contrast, not as a brand token)
+#   U4 intro/outro sting
+#   U5 lower-third / callout treatment
+#
+# SAFE ZONES (provisional, W2-5): platform UI overlays roughly the bottom 15%
+# and top 10% of a 9:16 frame. Captions sit in the lower-middle band. These
+# margins have NOT been measured against real platform screenshots.
+
+identity:
+  name: "Boiler Academy Social"
+  category: custom
+  mood: clear, practical, unhurried
+  pace: moderate
+  best_for: "30-90s vertical clips extracted from an approved Boiler Academy lesson"
+
+visual_language:
+  color_palette:
+    primary: ["#002147", "#1E90FF"]
+    accent: ["#FF4500", "#D13C00"]
+    background: "#002147"
+    text: "#FFFFFF"
+    muted: "#F3F4F6"
+  composition: >
+    Vertical 1080x1920. Source footage fills the frame or sits inside a padded
+    canvas; never stretched. Captions live in the lower-middle band, clear of
+    platform UI. Branding is one small static mark. Nothing covers the component
+    being demonstrated, a measurement display, or the hands performing the work.
+  texture: flat, no grain, no vignette
+
+typography:
+  headings:
+    font: "Inter"          # U1 placeholder — brand typeface UNRESOLVED
+    weight: 700
+    tracking: "-0.01em"
+  body:
+    font: "Inter"          # U1 placeholder — brand typeface UNRESOLVED
+    weight: 500
+    line_height: 1.25
+  stat_card:
+    font: "Inter"          # U1 placeholder — brand typeface UNRESOLVED
+    weight: 700
+    size_multiplier: 2.0
+  scale_system: "major_second"
+  weight_matrix:
+    title: 700
+    heading: 700
+    body: 500
+    caption: 600
+
+motion:
+  transitions: [cut, fade]
+  animation_style: "minimal — cut in, hold, cut out. No zoom punches, no shake, no meme framing."
+  pacing_rules:
+    min_scene_hold_seconds: 1.5
+    max_scene_hold_seconds: 90
+    text_card_hold_seconds: 2.0
+    stat_card_hold_seconds: 2.0
+    transition_duration_seconds: 0.25
+  entrance: "cut, or 0.25s fade for a title card"
+  exit: "cut, or 0.25s fade into the CTA tail card"
+
+audio:
+  voice_style: "the instructor's own recorded voice, carried through from the approved lesson"
+  music_mood: "none"
+  music_volume: 0.0
+  sfx_style: "none"
+  ducking_threshold_db: 0
+
+asset_generation:
+  image_prompt_prefix: ""
+  diagram_style: "not used in social clips"
+  consistency_anchors:
+    - "Navy (#002147) for caption boxes, title cards and the CTA tail card"
+    - "Orange (#FF4500) reserved for safety emphasis only — never decorative"
+    - "One small static logo mark in a fixed corner across the whole batch"
+    - "No generated imagery of any component, tool or appliance"
+    - "No music, no sound effects, no synthetic voice"
+
+overlays:
+  key_term:
+    bg: "#002147"
+    text: "#FFFFFF"
+    radius: 6
+  stat_card:
+    bg: "#002147"
+    border: "#1E90FF"
+    text: "#FFFFFF"
+    radius: 8
+
+quality_rules:
+  - "UNRESOLVED U1: brand typeface not supplied — Inter is a neutral placeholder, not a brand value"
+  - "UNRESOLVED U2: no dark-background logo variant supplied"
+  - "UNRESOLVED U3: #FFFFFF on navy is a contrast requirement, not a declared brand token"
+  - "UNRESOLVED U4: no branded intro/outro sting exists"
+  - "UNRESOLVED U5: no lower-third or callout treatment has been specified by the owner"
+  - "PROVISIONAL: platform safe-zone margins are estimates, not measured against real platform UI (W2-5)"
+  - "Output is 1080x1920 unless a variant is explicitly requested; never stretch to fit"
+  - "Captions must clear the top 10% and bottom 15% of the frame"
+  - "Minimum contrast ratio 4.5:1 for all caption and card text"
+  - "Nothing may cover a measurement display, the demonstrated component, or the hands performing the work"
+  - "No music, no sound effects, no synthetic voice"
+  - "A CTA never interrupts an explanation and never sits inside a protected segment"
+  - "Captions reproduce the instructor's exact wording — no tightening, no paraphrase"
+
+chart_palette:
+  - "#1E90FF"
+  - "#002147"
+  - "#FF4500"
+  - "#333333"
+  - "#F3F4F6"
+
+color_rules:
+  harmony_type: "complementary"
+  contrast_validation: true
+  colorblind_safe: true

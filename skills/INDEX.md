@@ -136,6 +136,7 @@ Pipeline type skills provide production guidance for specific video formats, ind
 | Short-Form | `creative/short-form.md` | TikTok, Reels, Shorts â€" vertical 9:16, under 60s |
 | Long-Form | `creative/long-form.md` | YouTube 10+ min â€" chapters, retention, end screens |
 | Technical Training | `creative/technical-training.md` | Long-form instructional lessons from an instructor's own footage — training-first editing, protected technical segments, provenance. **Overrides `creative/long-form.md` retention tactics.** |
+| Social Distribution | `creative/social-distribution.md` | Short social clips cut from an approved technical lesson — extractive hooks, capability-gated reframing, CTA policy. Pacing is distribution-first; **meaning stays governed by `creative/technical-training.md`.** |
 | Screen Recording | `creative/screen-recording.md` | Code walkthroughs, tutorials, software demos |
 | Animation Pipeline | `creative/animation-pipeline.md` | Motion graphics, easing, transitions, composition |
 | 3D World Generation | `creative/3d-world-generation.md` | Continuous Three.js terrain worlds with semantic regions, explicit blockout/production tiers, licensed GLTF/PBR assets, diagnostics, and deterministic camera paths |
@@ -254,6 +255,23 @@ Stage director skills teach the agent HOW to execute each pipeline stage. Each s
 | Edit Director | `pipelines/hybrid/edit-director.md` | `edit` | Anchor-cut-first workflow, layered support timing, readable variants |
 | Compose Director | `pipelines/hybrid/compose-director.md` | `compose` | Source/support balance checks, variant verification, coherent mix |
 | Publish Director | `pipelines/hybrid/publish-director.md` | `publish` | Master-vs-derivative packaging, source-mix metadata |
+
+### Boiler Social Pipeline (`pipelines/boiler-social/`) — v1.0
+
+Short vertical clips (30–90s) cut from an APPROVED Boiler Academy lesson. The parent
+lesson is immutable input, verified by SHA-256 and never re-transcribed.
+Requires `creative/social-distribution.md`; `creative/technical-training.md` still governs meaning.
+
+| Skill | File | Stage | Key Capabilities |
+|-------|------|-------|-----------------|
+| **Executive Producer** | `pipelines/boiler-social/executive-producer.md` | `all` | **10-stage orchestration, four human gates, parent immutability and hook-provenance quality gates** |
+| Idea Director | `pipelines/boiler-social/idea-director.md` | `idea` | Social brief, platform mix, runtime/renderer_family lock, one-master policy |
+| Intake Director | `pipelines/boiler-social/intake-director.md` | `intake` | Parent SHA-256 verification, handoff construction from Workflow 1 artifacts, absent-field labelling |
+| Candidate Director | `pipelines/boiler-social/candidate-director.md` | `candidates`, `selection` | Transcript-anchored candidates, self-containment test, extractive/editorial hook contract |
+| Framing Director | `pipelines/boiler-social/framing-director.md` | `framing` | Capability-gated reframe tiers, must-stay-visible rule, frame evidence |
+| Compose Director | `pipelines/boiler-social/compose-director.md` | `assets`, `edit`, `compose`, `qa` | Mobile captions on the canonical contract, CTA placement, FFmpeg-first routing |
+
+Reuses `pipelines/clip-factory/publish-director` for `publish` and `meta/reviewer` for review.
 
 ### Boiler Lesson Pipeline (`pipelines/boiler-lesson/`) — v1.0
 
