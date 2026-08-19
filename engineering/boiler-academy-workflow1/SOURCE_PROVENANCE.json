@@ -1,0 +1,31 @@
+{
+  "version": "1.0",
+  "purpose": "Workflow 1 setup validation \u2014 owner source integrity record",
+  "note": "Read-only. No source file was edited, transcoded or moved. Hashes are the unchanged owner originals, recorded so a future run can prove they are untouched.",
+  "sources": {
+    "Welcome to Boiler Academy .mp4": {
+      "path": "C:/Users/farha/OneDrive/Farhad Business Hub/02 Boiler Academy/Welcome to Boiler Academy .mp4",
+      "sha256": "ac9fd5a2498a00498990d38d723f67d7ed09d758b83379aad36bbc4f9b02445d",
+      "size_bytes": 21650217,
+      "mtime_ns": 1778169012063732800
+    },
+    "F.L.A.M.E. Metode.mp4": {
+      "path": "C:/Users/farha/OneDrive/Farhad Business Hub/02 Boiler Academy/F.L.A.M.E. Metode.mp4",
+      "sha256": "d9e3017911b599f09a744803552f0c677de5b5b84cfd1b4ee32d3e98295f7842",
+      "size_bytes": 8508395,
+      "mtime_ns": 1777982601326425100
+    },
+    "fallback (1).mp4 [REJECTED: silent audio]": {
+      "path": "C:/Users/farha/Downloads/fallback (1).mp4",
+      "sha256": "56933ecb23d0d440f13df5a419d9f6e23fcfc1b8274b8f782bdc0d75cc1b00db",
+      "size_bytes": 507441,
+      "mtime_ns": 1787164736763730100
+    },
+    "fallback.mp4 [close-up, ingest-only]": {
+      "path": "C:/Users/farha/Downloads/fallback.mp4",
+      "sha256": "069a31bea7dd42a7c38983fae087ae48d863f1d42a0c78182e05071187264649",
+      "size_bytes": 2645503,
+      "mtime_ns": 1787164569306112100
+    }
+  }
+}
