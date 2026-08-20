@@ -33,7 +33,7 @@ from tools.base_tool import (
 
 class SilenceCutter(BaseTool):
     name = "silence_cutter"
-    version = "0.1.0"
+    version = "0.1.1"
     tier = ToolTier.CORE
     capability = "video_post"
     provider = "ffmpeg"
@@ -130,6 +130,7 @@ class SilenceCutter(BaseTool):
                 data={
                     "message": "No silence detected — video unchanged",
                     "silence_segments": 0,
+                    "silences": [],
                     "input": str(input_path),
                     "output": str(input_path),
                 },
@@ -148,9 +149,6 @@ class SilenceCutter(BaseTool):
         # Step 3: Handle based on mode
         if mode == "mark":
             elapsed = time.time() - start
-            output_json = Path(
-                inputs.get("output_path", str(input_path.with_suffix(".silence.json")))
-            )
             result_data = {
                 "silences": silences,
                 "speech_segments": speech_segments,
@@ -158,8 +156,17 @@ class SilenceCutter(BaseTool):
                 "silence_duration": sum(s["duration"] for s in silences),
                 "speech_duration": sum(s["end"] - s["start"] for s in speech_segments),
             }
-            output_json.parent.mkdir(parents=True, exist_ok=True)
-            output_json.write_text(json.dumps(result_data, indent=2), encoding="utf-8")
+            # Source media is read-only input (owner-use finding F-4): mark mode
+            # must never create a side file beside the source. The detail JSON is
+            # written ONLY when the caller supplies an explicit output_path (a
+            # project/workspace location); otherwise the full detail is returned
+            # in-band and nothing touches the source directory.
+            explicit_output = inputs.get("output_path")
+            output_json = None
+            if explicit_output:
+                output_json = Path(explicit_output)
+                output_json.parent.mkdir(parents=True, exist_ok=True)
+                output_json.write_text(json.dumps(result_data, indent=2), encoding="utf-8")
             return ToolResult(
                 success=True,
                 data={
@@ -168,9 +175,11 @@ class SilenceCutter(BaseTool):
                     "speech_segments": len(speech_segments),
                     "silence_duration_seconds": round(result_data["silence_duration"], 2),
                     "speech_duration_seconds": round(result_data["speech_duration"], 2),
-                    "output": str(output_json),
+                    "silences": silences,
+                    "speech": speech_segments,
+                    "output": str(output_json) if output_json else None,
                 },
-                artifacts=[str(output_json)],
+                artifacts=[str(output_json)] if output_json else [],
                 duration_seconds=round(elapsed, 2),
             )
 

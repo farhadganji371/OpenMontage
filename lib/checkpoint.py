@@ -561,6 +561,28 @@ def write_checkpoint(
     import os
     os.replace(tmp_path, path)
 
+    # Persistence verification (owner-use finding F-1): a stage must never be
+    # reported as persisted unless the checkpoint exists on disk, reads back,
+    # and matches the intended write. A validation or write failure above
+    # already raised; this guards the write/rename boundary itself so no
+    # caller-side output filtering can make a failed persist look successful.
+    try:
+        with open(path, encoding="utf-8") as f:
+            persisted = json.load(f)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CheckpointValidationError(
+            f"PERSISTENCE VERIFICATION FAILED: checkpoint for stage {stage!r} "
+            f"was written but cannot be read back from {path}: {exc}"
+        ) from exc
+    if (persisted.get("stage") != stage or persisted.get("status") != status
+            or persisted.get("human_approved") != human_approved):
+        raise CheckpointValidationError(
+            f"PERSISTENCE VERIFICATION FAILED: checkpoint on disk for stage "
+            f"{stage!r} does not match the intended write "
+            f"(stage={persisted.get('stage')!r}, status={persisted.get('status')!r}, "
+            f"human_approved={persisted.get('human_approved')!r})."
+        )
+
     return path
 
 

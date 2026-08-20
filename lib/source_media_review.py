@@ -117,7 +117,11 @@ def _probe_video(
             "width": width,
             "height": height,
             "resolution": f"{width}x{height}" if width and height else "unknown",
-            "fps": _parse_fps(video_stream.get("r_frame_rate", "0/1")),
+            # Prefer avg_frame_rate: on variable-frame-rate phone captures
+            # r_frame_rate reports the container tick (e.g. 120/1) while
+            # avg_frame_rate reflects the real cadence (~30). F-3.
+            "fps": _parse_fps(video_stream.get("avg_frame_rate")
+                              or video_stream.get("r_frame_rate", "0/1")),
             "codec": video_stream.get("codec_name", "unknown"),
             "has_audio": has_audio,
             "audio_codec": audio_stream.get("codec_name", "") if has_audio else "",

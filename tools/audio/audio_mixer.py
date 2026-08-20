@@ -25,7 +25,7 @@ from tools.base_tool import (
 
 class AudioMixer(BaseTool):
     name = "audio_mixer"
-    version = "0.1.0"
+    version = "0.1.1"
     tier = ToolTier.CORE
     capability = "audio_processing"
     provider = "ffmpeg"
@@ -219,7 +219,15 @@ class AudioMixer(BaseTool):
             target = -16.0
         # Clamp to a sane loudness range to avoid malformed ffmpeg args.
         target = max(-40.0, min(0.0, target))
-        return f"[{in_label}]loudnorm=I={target}:LRA=11:TP=-1.5[{out_label}]"
+        # Owner-use finding F-5: loudnorm internally upsamples (192 kHz), and an
+        # unpinned output rate let a later AAC encode resample with intersample
+        # overshoot (+2.2 dBTP measured on a compliant -1.5 dBTP wav). Pin the
+        # output to 48 kHz here and follow with a pure-ceiling limiter at
+        # -2.0 dB (0.7943 linear, level=disabled so it never auto-boosts) so the
+        # FINAL encode keeps true peak under the -1.5 dBTP contract.
+        return (f"[{in_label}]loudnorm=I={target}:LRA=11:TP=-1.5,"
+                f"aresample=48000,"
+                f"alimiter=limit=0.7943:level=disabled:attack=5:release=50[{out_label}]")
 
     def _track_filters(self, track: dict[str, Any]) -> list[str]:
         """Build per-track filters on the source timeline before scheduling it.

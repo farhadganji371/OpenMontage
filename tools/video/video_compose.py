@@ -56,7 +56,7 @@ from tools.base_tool import (
 
 class VideoCompose(BaseTool):
     name = "video_compose"
-    version = "0.2.1"
+    version = "0.2.2"
     tier = ToolTier.CORE
     capability = "video_post"
     provider = "ffmpeg"
@@ -693,7 +693,12 @@ class VideoCompose(BaseTool):
                 # Use type-based selectors (0:v, 1:a) instead of index-based
                 # (0:v:0) because source videos may have audio as stream 0
                 # and video as stream 1 (e.g. Kling-generated clips).
-                cmd.extend(["-map", "0:v", "-map", "1:a", "-c:a", "aac", "-shortest"])
+                # -ar 48000 pins the encode rate (owner-use finding F-5): an
+                # unpinned high-rate input became 96 kHz AAC with true-peak
+                # overshoot. 48 kHz is the delivery contract everywhere else in
+                # this pipeline (segment encodes already pin it).
+                cmd.extend(["-map", "0:v", "-map", "1:a",
+                            "-c:a", "aac", "-ar", "48000", "-shortest"])
             else:
                 cmd.extend(["-c:a", "copy"])
 

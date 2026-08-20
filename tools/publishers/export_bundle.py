@@ -38,7 +38,7 @@ from tools.base_tool import (
 
 class ExportBundle(BaseTool):
     name = "export_bundle"
-    version = "0.1.0"
+    version = "0.1.1"
     tier = ToolTier.PUBLISH
     capability = "publish"
     provider = "local"
@@ -76,6 +76,7 @@ class ExportBundle(BaseTool):
                 "type": "string",
                 "description": "Path to the final rendered video (from render_report.outputs[].path).",
             },
+            "copy_media": {"type": "boolean", "default": True, "description": "Copy the video into the export dir (legacy default). Set false for pointer-only delivery (OPS-4): the export carries a MASTER_POINTER.txt with the canonical path and SHA-256 instead of a duplicate of the master."},
             "title": {"type": "string", "description": "Video title / SEO title."},
             "project_name": {
                 "type": "string",
@@ -185,8 +186,25 @@ class ExportBundle(BaseTool):
         files_written: list[str] = []
 
         # Video
-        out_video = video_dir / f"output{video_path.suffix or '.mp4'}"
-        shutil.copy2(video_path, out_video)
+        copy_media = bool(inputs.get("copy_media", True))
+        if copy_media:
+            out_video = video_dir / f"output{video_path.suffix or '.mp4'}"
+            shutil.copy2(video_path, out_video)
+        else:
+            # Pointer-only delivery (owner-use finding F-6 / OPS-4): never
+            # duplicate the master into the export; reference it verifiably.
+            import hashlib
+            h = hashlib.sha256()
+            with open(video_path, "rb") as fh:
+                for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                    h.update(chunk)
+            out_video = video_dir / "MASTER_POINTER.txt"
+            out_video.write_text(
+                "The master is NOT copied here (pointer-only delivery).\n"
+                f"Canonical master: {video_path.resolve()}\n"
+                f"SHA-256: {h.hexdigest()}\n"
+                f"Size: {video_path.stat().st_size} bytes\n",
+                encoding="utf-8")
         files_written.append(str(out_video))
 
         # Subtitles (optional)
