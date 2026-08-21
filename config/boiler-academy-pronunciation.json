@@ -1,0 +1,37 @@
+{
+  "version": "1.0",
+  "authority": "Owner message 'OWNER PRONUNCIATION DECISION - FINAL' (2026-08-21)",
+  "rule": "Canonical spellings ALWAYS remain in owner-visible content (scripts, captions, storyboards, metadata, UI, delivery records). Aliases are used ONLY in hidden TTS synthesis input. Unknown or non-approved terms stay canonical everywhere.",
+  "entries": {
+    "Vaillant": {
+      "canonical": "Vaillant",
+      "synthesis": "Vaylant",
+      "status": "approved",
+      "owner_reference": "BA_Phone_Test_01.mp4 @ 16.55-17.15s"
+    },
+    "Viessmann": {
+      "canonical": "Viessmann",
+      "synthesis": "Veesmuhn",
+      "status": "approved",
+      "owner_reference": "none in source recording; approved by blind synthetic comparison"
+    },
+    "Baxi": {
+      "canonical": "Baxi",
+      "synthesis": "Backsee",
+      "status": "approved",
+      "owner_reference": "BA_Phone_Test_01.mp4 @ 27.29-27.65s"
+    },
+    "Main": {
+      "canonical": "Main",
+      "synthesis": null,
+      "status": "pending",
+      "owner_reference": "BA_Phone_Test_01.mp4 @ 30.47-30.75s"
+    },
+    "Worcester Bosch": {
+      "canonical": "Worcester Bosch",
+      "synthesis": null,
+      "status": "pending",
+      "owner_reference": "partial - only 'Bosch' spoken (@32.61s); 'Worcester' never spoken"
+    }
+  }
+}

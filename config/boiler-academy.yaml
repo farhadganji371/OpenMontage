@@ -76,3 +76,123 @@ delivery:
   manifest: "delivery/MANIFEST.md"
   lesson_record: "delivery/lesson-master.json"
   social_record: "delivery/social-master.json"
+  # Boiler Academy exports never duplicate the master (export_bundle option).
+  copy_media: false
+
+# ---------------------------------------------------------------------------
+# Complete production system (owner-authorised setup pass, 2026-08-21)
+# ---------------------------------------------------------------------------
+
+# Four owner-facing creation modes. These route into EXISTING pipelines —
+# they are intake shapes, not new workflow systems.
+creation_modes:
+  recorded:
+    label: "Recorded footage"
+    pipeline: "boiler-lesson"
+    playbook: "boiler-academy"
+    requires_video_sources: true
+    requires_audio_sources: false
+    description: "The accepted Lesson Production path. Source files stay read-only."
+  generated:
+    label: "Generated video"
+    pipeline: "animation"
+    playbook: "boiler-academy"
+    requires_video_sources: false
+    requires_audio_sources: false
+    description: "No source footage. Script -> approval -> designed visuals -> narration
+                  -> compose. Baseline is local and $0 (Remotion + FFmpeg)."
+  audio-visual:
+    label: "Audio + generated visuals"
+    pipeline: "animation"
+    playbook: "boiler-academy"
+    requires_video_sources: false
+    requires_audio_sources: true
+    description: "Owner supplies audio (read-only, never regenerated without explicit
+                  instruction); the system designs visuals around it."
+  hybrid:
+    label: "Hybrid (footage + designed support layers)"
+    pipeline: "boiler-lesson"
+    playbook: "boiler-academy"
+    requires_video_sources: true
+    requires_audio_sources: false
+    description: "FFmpeg-led footage spine with bounded designed graphics. Source
+                  read-only; source-media-review stays authoritative; no invented
+                  technical imagery."
+
+# Content classes. `technical: true` classes carry the technical-content policy:
+# factual material must be owner/instructor-supplied or provenance-backed, and
+# narration must be the owner's real recorded voice unless an explicit recorded
+# override exists in the project. Generated mode does NOT imply non-technical.
+content_classes:
+  technical:            {label: "Technical lesson",              technical: true}
+  general-training:     {label: "General training",              technical: true}
+  talking-head:         {label: "Talking-head / explanation",    technical: false}
+  platform-update:      {label: "Platform / welcome / update",   technical: false}
+  mixed:                {label: "Mixed",                         technical: true}
+  non-technical-promo:  {label: "Non-technical promo",           technical: false}
+
+# Narration governance. Statuses are OWNER decisions recorded from real
+# evaluations — they never flip because a synthesis succeeded.
+narration:
+  # Standing policy: genuine technical Boiler Academy teaching uses the
+  # owner's/instructor's REAL recorded voice. A synthetic voice on technical
+  # content requires an explicit owner override recorded in the project intake.
+  technical_voice_policy: "owner_recorded_required"
+  nontechnical_synthetic_allowed: true
+  engines:
+    owner_recorded:
+      kind: "recorded"
+      status: "default for technical teaching"
+    piper:
+      kind: "synthetic"
+      status: "installed; evaluated; REJECTED for the current promo (prosody below
+               owner standard, 2026-08-21). Models preserved."
+    kokoro:
+      kind: "synthetic"
+      status: "installed; evaluated; REJECTED for the current promo (overall
+               impression, 2026-08-21). Runtime preserved."
+    chatterbox:
+      kind: "synthetic"
+      status: "owner voice cloning works; current preferred EXPERIMENTAL local
+               engine. NOT production-approved until the final acceptance
+               campaign passes."
+
+# Chatterbox isolated runtime (never installed into the accepted .venv).
+chatterbox:
+  runtime_python: "D:/OpenMontageData/chatterbox/venv/Scripts/python.exe"
+  voice_reference: "D:/OpenMontageData/chatterbox/reference/owner_reference.wav"
+  hf_cache_note: "model weights resolve through D:/OpenMontageData/cache/huggingface"
+  offline: true
+  watermark: "Perth implicit AI-audio watermark stays enabled"
+
+# Owner-approved pronunciation map (canonical vs hidden-TTS aliases).
+pronunciation_map: "config/boiler-academy-pronunciation.json"
+
+# Storage contract (proven by the accepted migrations; informational for
+# operators and tests — production code must not hard-code machine paths).
+storage:
+  software_root: "C:/Users/farha/OpenMontage"
+  projects_logical: "C:/Users/farha/OpenMontage/projects"
+  projects_physical: "D:/OpenMontageData/projects"
+  source_library: "D:/OneDrive/Farhad Business Hub/02 Boiler Academy/Source Videos"
+  hf_cache_physical: "D:/OpenMontageData/cache/huggingface"
+  chatterbox_root: "D:/OpenMontageData/chatterbox"
+
+# Baseline generated-production settings (promo-class, owner-approved).
+generated_defaults:
+  resolution: "1920x1080"
+  fps: 30
+  audio_contract:
+    codec: "aac"
+    sample_rate: 48000
+    integrated_lufs_target: -16.0
+    integrated_lufs_min: -17.2
+    integrated_lufs_max: -14.8
+    true_peak_max_dbtp: -1.5
+    note: "The FINAL encoded master must be MEASURED after composition.
+           Compliance is never assumed from the filter chain."
+  caption_style:
+    max_chars_per_line: 42
+    max_words_per_cue: 9
+    min_cue_seconds: 0.7
+    position: "bottom-center"
