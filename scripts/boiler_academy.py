@@ -44,6 +44,11 @@ from lib.pipeline_loader import load_pipeline  # noqa: E402
 
 CONFIG_PATH = REPO_ROOT / "config" / "boiler-academy.yaml"
 VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".avi", ".m4v", ".mts", ".webm"}
+AUDIO_SUFFIXES = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus"}
+
+# Owner-facing creation modes (S6). Definitions live in config
+# `creation_modes:` — these are the stable CLI keys and menu order.
+MODE_ORDER = ["recorded", "generated", "audio-visual", "hybrid"]
 
 
 # ---------------------------------------------------------------------------
@@ -313,7 +318,134 @@ def _ask(prompt: str, *, required: bool = True, default: str = "") -> str:
         print("  (required)")
 
 
+def _resolve_mode(args, cfg: dict) -> Optional[str]:
+    """Creation mode: flag wins; a supplied --source implies recorded
+    (backward compatibility); otherwise the owner picks from the menu."""
+    modes = cfg.get("creation_modes", {})
+    mode = getattr(args, "mode", None)
+    if mode:
+        if mode not in modes:
+            print(f"ERROR: unknown creation mode {mode!r}. "
+                  f"Choose from: {', '.join(MODE_ORDER)}")
+            return None
+        return mode
+    if args.source:
+        return "recorded"
+    print("\nCreation method:\n")
+    for i, key in enumerate(MODE_ORDER, 1):
+        print(f"  {i}. {modes.get(key, {}).get('label', key)}")
+    raw = _ask("\nChoose 1-%d" % len(MODE_ORDER), default="1")
+    if raw.isdigit() and 1 <= int(raw) <= len(MODE_ORDER):
+        return MODE_ORDER[int(raw) - 1]
+    if raw in modes:
+        return raw
+    print(f"ERROR: unknown creation mode {raw!r}.")
+    return None
+
+
+def _resolve_source_files(paths: list[str], kind: str) -> Optional[list[dict[str, Any]]]:
+    """Reference-and-hash owner files. Never copied, modified or written beside."""
+    suffixes = AUDIO_SUFFIXES if kind == "audio" else VIDEO_SUFFIXES
+    resolved: list[dict[str, Any]] = []
+    for raw in paths:
+        p = Path(raw).expanduser()
+        if not p.exists():
+            print(f"ERROR: source not found: {p}")
+            return None
+        if p.suffix.lower() not in suffixes:
+            print(f"WARNING: {p.name} does not look like a {kind} file — "
+                  "recording it anyway.")
+        st = p.stat()
+        resolved.append({
+            "path": str(p.resolve()), "name": p.name,
+            "sha256": sha256_file(p), "size_bytes": st.st_size,
+            "mtime_ns": st.st_mtime_ns, "probe": probe_media(p),
+        })
+    return resolved
+
+
+def _narration_policy(cfg: dict, *, technical: bool, args) -> dict[str, Any]:
+    """Voice governance recorded into the project (S8/S9).
+
+    Technical content requires the owner's real recorded voice unless the
+    owner supplies an explicit override reason, which is recorded verbatim.
+    """
+    ncfg = cfg.get("narration", {})
+    override = getattr(args, "technical_synthetic_override", None)
+    policy: dict[str, Any] = {
+        "technical_voice_policy": ncfg.get("technical_voice_policy",
+                                           "owner_recorded_required"),
+        "technical": technical,
+        "synthetic_allowed": (not technical) or bool(override),
+        "technical_synthetic_override": override or None,
+        "note": ("technical content: owner's real recorded voice required"
+                 + (" — EXPLICIT OWNER OVERRIDE RECORDED" if override else "")
+                 if technical else
+                 "non-technical content: approved synthetic/local narration allowed"),
+    }
+    return policy
+
+
+def _content_class(args, cfg: dict, *, prompt_default: str) -> Optional[str]:
+    classes = cfg.get("content_classes", {})
+    key = getattr(args, "content_class", None) or args.type
+    if not key:
+        keys = list(classes)
+        print("\nContent class:")
+        for i, k in enumerate(keys, 1):
+            print(f"  {i}. {k:<20} {classes[k]['label']}")
+        raw = _ask("Choose 1-%d or name" % len(keys), default=prompt_default)
+        key = keys[int(raw) - 1] if raw.isdigit() else raw
+    if key not in classes:
+        print(f"ERROR: unknown content class {key!r}. "
+              f"Choose from: {', '.join(classes)}")
+        return None
+    return key
+
+
+def _init_ba_project(title: str, cfg: dict, projects_dir: Path,
+                     *, pipeline: str, playbook: str) -> tuple[str, str, Path]:
+    lesson_id, project_id = derive_project_id(title, cfg, projects_dir)
+    project_dir = init_project(
+        project_id, title=title, pipeline_type=pipeline,
+        pipeline_dir=projects_dir, style_playbook=playbook,
+    )
+    (project_dir / "approvals").mkdir(exist_ok=True)
+    (project_dir / "delivery").mkdir(exist_ok=True)
+    (project_dir / "artifacts").mkdir(exist_ok=True)
+    return lesson_id, project_id, project_dir
+
+
+def _finish_new(project_dir: Path, intake: dict, cfg: dict, *,
+                run_instruction: str) -> int:
+    (project_dir / "artifacts" / "intake.json").write_text(
+        json.dumps(intake, indent=2), encoding="utf-8")
+    _write_manifest(project_dir, cfg)
+    print("=" * 68)
+    print("\nWatch progress:\n  python -m backlot open " + intake["project_id"])
+    print("\nGive the production agent this one instruction:\n")
+    print(f"  {run_instruction}\n")
+    return 0
+
+
 def cmd_new(args, cfg: dict, projects_dir: Path) -> int:
+    mode = _resolve_mode(args, cfg)
+    if mode is None:
+        return 2
+    if mode in ("recorded", "hybrid"):
+        return _new_footage(args, cfg, projects_dir, mode=mode)
+    if mode == "generated":
+        return _new_generated(args, cfg, projects_dir)
+    if mode == "audio-visual":
+        return _new_audio_visual(args, cfg, projects_dir)
+    return 2
+
+
+def _new_footage(args, cfg: dict, projects_dir: Path, *, mode: str) -> int:
+    """Recorded footage (the accepted Lesson Production path) and Hybrid
+    (footage spine + bounded designed support layers). Both route to the
+    existing boiler-lesson pipeline; sources stay read-only."""
+    mcfg = cfg["creation_modes"][mode]
     title = args.title or _ask("Lesson title")
 
     type_keys = list(cfg["lesson_types"])
@@ -341,36 +473,17 @@ def cmd_new(args, cfg: dict, projects_dir: Path) -> int:
         print("ERROR: at least one source footage path is required.")
         return 2
 
-    # Validate sources. Never copied, never modified, never written beside.
-    resolved: list[dict[str, Any]] = []
-    for raw in sources:
-        p = Path(raw).expanduser()
-        if not p.exists():
-            print(f"ERROR: source not found: {p}")
-            return 2
-        if p.suffix.lower() not in VIDEO_SUFFIXES:
-            print(f"WARNING: {p.name} does not look like a video file — recording it anyway.")
-        st = p.stat()
-        resolved.append({
-            "path": str(p.resolve()), "name": p.name,
-            "sha256": sha256_file(p), "size_bytes": st.st_size, "mtime_ns": st.st_mtime_ns,
-            "probe": probe_media(p),
-        })
+    resolved = _resolve_source_files(sources, "video")
+    if resolved is None:
+        return 2
     if args.source_order == "mtime":
         resolved.sort(key=lambda r: r["mtime_ns"])
 
-    lesson_id, project_id = derive_project_id(title, cfg, projects_dir)
     tcfg = cfg["lesson_types"][lesson_type_key]
-
-    project_dir = init_project(
-        project_id,
-        title=title,
-        pipeline_type=cfg["project"]["lesson_pipeline"],
-        pipeline_dir=projects_dir,
-        style_playbook=cfg["project"]["lesson_playbook"],
-    )
-    (project_dir / "approvals").mkdir(exist_ok=True)
-    (project_dir / "delivery").mkdir(exist_ok=True)
+    technical = bool(tcfg["technical"])
+    lesson_id, project_id, project_dir = _init_ba_project(
+        title, cfg, projects_dir,
+        pipeline=mcfg["pipeline"], playbook=mcfg["playbook"])
 
     intake = {
         "version": "1.0",
@@ -385,12 +498,12 @@ def cmd_new(args, cfg: dict, projects_dir: Path) -> int:
         "lesson_type_key": lesson_type_key,
         "lesson_type": tcfg["lesson_type"],
         "structure_hint": tcfg["structure"],
-        "technical": bool(tcfg["technical"]),
+        "technical": technical,
         "instructor": args.instructor or cfg["defaults"]["instructor"],
         "audience": cfg["defaults"]["audience"],
         "output_profile": cfg["defaults"]["lesson_output_profile"],
-        "pipeline": cfg["project"]["lesson_pipeline"],
-        "playbook": cfg["project"]["lesson_playbook"],
+        "pipeline": mcfg["pipeline"],
+        "playbook": mcfg["playbook"],
         "sources": resolved,
         "source_order": args.source_order,
         "manufacturer_topic": args.topic or None,
@@ -399,17 +512,27 @@ def cmd_new(args, cfg: dict, projects_dir: Path) -> int:
         "operator_notes": args.note or None,
         "validation": dict(cfg["validation"]),
         "source_policy": "read-only; referenced by absolute path, never copied or modified",
+        # Complete-production-system metadata (S7)
+        "creation_mode": mode,
+        "pipeline_type": mcfg["pipeline"],
+        "content_class": lesson_type_key,
+        "technical_or_nontechnical": "technical" if technical else "nontechnical",
+        "narration_policy": _narration_policy(cfg, technical=technical, args=args),
     }
-    (project_dir / "artifacts").mkdir(exist_ok=True)
-    (project_dir / "artifacts" / "intake.json").write_text(
-        json.dumps(intake, indent=2), encoding="utf-8")
-    _write_manifest(project_dir, cfg)
+    if mode == "hybrid":
+        intake["hybrid_contract"] = {
+            "footage_spine": "ffmpeg-led; source-media-review remains authoritative",
+            "designed_layers": "bounded graphics/inserts only (Remotion where appropriate)",
+            "protected_segments": "protected technical segments preserved",
+            "no_invented_technical_imagery": True,
+        }
 
     total = sum((s["probe"].get("duration_seconds") or 0) for s in resolved)
     print("\n" + "=" * 68)
     print(f"  Lesson      {title}")
     print(f"  Project ID  {project_id}")
     print(f"  Directory   {project_dir}")
+    print(f"  Mode        {mode} ({mcfg['label']})")
     print(f"  Sources     {len(resolved)} file(s), {_fmt_duration(total)} total")
     for s in resolved:
         pr = s["probe"]
@@ -422,11 +545,149 @@ def cmd_new(args, cfg: dict, projects_dir: Path) -> int:
     if _is_technical(intake, cfg):
         print(f"\n  !! {cfg['validation']['banner']}")
         print(f"     {' '.join(cfg['validation']['detail_lesson'].split())}")
-    print("=" * 68)
-    print("\nWatch progress:\n  python -m backlot open " + project_id)
-    print("\nGive the production agent this one instruction:\n")
-    print(f"  Run Boiler Academy Lesson Production for project {project_id}.\n")
-    return 0
+    return _finish_new(project_dir, intake, cfg, run_instruction=(
+        f"Run Boiler Academy Lesson Production for project {project_id}."))
+
+
+def _new_generated(args, cfg: dict, projects_dir: Path) -> int:
+    """Generated video: no source footage; script -> approval -> designed
+    visuals -> narration -> compose through the existing animation pipeline.
+    Baseline is local and $0 — no paid video generation."""
+    mcfg = cfg["creation_modes"]["generated"]
+    title = args.title or _ask("Title")
+    content_class = _content_class(args, cfg, prompt_default="non-technical-promo")
+    if content_class is None:
+        return 2
+    technical = bool(cfg["content_classes"][content_class]["technical"])
+    idea = args.idea or args.topic or _ask("Topic / idea (one line)")
+    policy = _narration_policy(cfg, technical=technical, args=args)
+    if technical and not policy["technical_synthetic_override"]:
+        print("\nNOTE: technical content class — narration must be the owner's real "
+              "recorded voice, and factual material must be owner-supplied or "
+              "provenance-backed. Generated mode does not relax the technical policy.")
+
+    lesson_id, project_id, project_dir = _init_ba_project(
+        title, cfg, projects_dir,
+        pipeline=mcfg["pipeline"], playbook=mcfg["playbook"])
+    gdef = cfg.get("generated_defaults", {})
+    intake = {
+        "version": "1.0",
+        "record_type": "operator_intake",
+        "note": "Operator intake for the production agent (generated mode). The agent "
+                "produces the governed research/brief/script artifacts and stops at "
+                "every human gate.",
+        "created_at": _now(),
+        "lesson_id": lesson_id,
+        "project_id": project_id,
+        "title": title,
+        "idea": idea,
+        "instructor": args.instructor or cfg["defaults"]["instructor"],
+        "audience": cfg["defaults"]["audience"],
+        "pipeline": mcfg["pipeline"],
+        "playbook": mcfg["playbook"],
+        "sources": [],
+        "operator_notes": args.note or None,
+        "instructor_notes": args.notes or None,
+        "validation": dict(cfg["validation"]),
+        "source_policy": "no source footage; all visuals are designed; no invented "
+                         "technical imagery",
+        "creation_mode": "generated",
+        "pipeline_type": mcfg["pipeline"],
+        "content_class": content_class,
+        "technical_or_nontechnical": "technical" if technical else "nontechnical",
+        "narration_policy": policy,
+        "generated_defaults": gdef,
+        "cost_policy": "$0 baseline — local Remotion + FFmpeg; no paid video generation",
+    }
+    print("\n" + "=" * 68)
+    print(f"  Production  {title}")
+    print(f"  Project ID  {project_id}")
+    print(f"  Directory   {project_dir}")
+    print(f"  Mode        generated ({mcfg['label']})")
+    print(f"  Class       {content_class} "
+          f"({'technical' if technical else 'non-technical'})")
+    print(f"  Pipeline    {intake['pipeline']}")
+    print(f"  Narration   {policy['note']}")
+    print(f"  {_validation_line(cfg)}")
+    return _finish_new(project_dir, intake, cfg, run_instruction=(
+        f"Run the animation pipeline with the boiler-academy playbook for "
+        f"project {project_id}."))
+
+
+def _new_audio_visual(args, cfg: dict, projects_dir: Path) -> int:
+    """Audio + generated visuals: owner supplies audio (read-only, never
+    regenerated without explicit instruction); the system designs visuals."""
+    mcfg = cfg["creation_modes"]["audio-visual"]
+    title = args.title or _ask("Title")
+    content_class = _content_class(args, cfg, prompt_default="non-technical-promo")
+    if content_class is None:
+        return 2
+    technical = bool(cfg["content_classes"][content_class]["technical"])
+
+    audio_paths = list(args.audio or [])
+    if not audio_paths:
+        print("\nSupplied audio (one path per line, blank line to finish):")
+        while True:
+            line = _ask("  audio", required=False)
+            if not line:
+                break
+            audio_paths.append(line)
+    if not audio_paths:
+        print("ERROR: audio-visual mode requires at least one supplied audio file.")
+        return 2
+    resolved = _resolve_source_files(audio_paths, "audio")
+    if resolved is None:
+        return 2
+
+    lesson_id, project_id, project_dir = _init_ba_project(
+        title, cfg, projects_dir,
+        pipeline=mcfg["pipeline"], playbook=mcfg["playbook"])
+    intake = {
+        "version": "1.0",
+        "record_type": "operator_intake",
+        "note": "Operator intake for the production agent (audio + generated visuals). "
+                "The supplied audio is authoritative and read-only.",
+        "created_at": _now(),
+        "lesson_id": lesson_id,
+        "project_id": project_id,
+        "title": title,
+        "instructor": args.instructor or cfg["defaults"]["instructor"],
+        "audience": cfg["defaults"]["audience"],
+        "pipeline": mcfg["pipeline"],
+        "playbook": mcfg["playbook"],
+        "sources": resolved,
+        "supplied_audio": [s["path"] for s in resolved],
+        "operator_notes": args.note or None,
+        "instructor_notes": args.notes or None,
+        "validation": dict(cfg["validation"]),
+        "source_policy": "supplied audio is read-only; referenced by absolute path, "
+                         "never copied, modified or regenerated without explicit "
+                         "owner instruction",
+        "creation_mode": "audio-visual",
+        "pipeline_type": mcfg["pipeline"],
+        "content_class": content_class,
+        "technical_or_nontechnical": "technical" if technical else "nontechnical",
+        "narration_policy": {
+            **_narration_policy(cfg, technical=technical, args=args),
+            "narration_source": "owner-supplied audio (no synthesis)",
+        },
+        "generated_defaults": cfg.get("generated_defaults", {}),
+    }
+    total = sum((s["probe"].get("duration_seconds") or 0) for s in resolved)
+    print("\n" + "=" * 68)
+    print(f"  Production  {title}")
+    print(f"  Project ID  {project_id}")
+    print(f"  Directory   {project_dir}")
+    print(f"  Mode        audio-visual ({mcfg['label']})")
+    print(f"  Audio       {len(resolved)} file(s), {_fmt_duration(total)} total "
+          f"(read-only, preserved)")
+    print(f"  Class       {content_class} "
+          f"({'technical' if technical else 'non-technical'})")
+    print(f"  Pipeline    {intake['pipeline']}")
+    print(f"  {_validation_line(cfg)}")
+    return _finish_new(project_dir, intake, cfg, run_instruction=(
+        f"Run the animation pipeline with the boiler-academy playbook for "
+        f"project {project_id} using the supplied audio."))
 
 
 # ---------------------------------------------------------------------------
@@ -453,7 +714,12 @@ def cmd_status(args, cfg: dict, projects_dir: Path) -> int:
         pdir = projects_dir / p["project_id"]
         gates = gate_state(pdir, p["project_id"], p.get("pipeline_type") or "")
         dev = delivery_status(pdir, cfg)
-        kind = "lesson" if p.get("pipeline_type") == lesson_pipe else "social"
+        mode = _read_intake(pdir).get("creation_mode")
+        if mode:
+            kind = {"recorded": "lesson", "hybrid": "hybrid",
+                    "generated": "gen", "audio-visual": "audio"}.get(mode, mode[:6])
+        else:
+            kind = "lesson" if p.get("pipeline_type") == lesson_pipe else "social"
         rows.append({
             "id": p["project_id"],
             "title": (p.get("title") or "")[:26],
@@ -749,16 +1015,28 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--projects-dir", default=None, help="override the projects root")
     sub = p.add_subparsers(dest="command", required=True)
 
-    n = sub.add_parser("new", help="create a Lesson Production project")
+    n = sub.add_parser("new", help="create a Boiler Academy production project")
+    n.add_argument("--mode", choices=MODE_ORDER,
+                   help="creation method (default: recorded when --source is given, "
+                        "otherwise an interactive menu)")
     n.add_argument("--title")
     n.add_argument("--source", action="append", help="source footage path (repeatable)")
+    n.add_argument("--audio", action="append",
+                   help="supplied audio path for audio-visual mode (repeatable)")
     n.add_argument("--type", dest="type", help="technical | general-training | talking-head | "
                                                "platform-update | mixed")
+    n.add_argument("--class", dest="content_class",
+                   help="content class for generated/audio-visual modes "
+                        "(e.g. non-technical-promo)")
+    n.add_argument("--idea", help="topic/idea for generated mode")
     n.add_argument("--instructor")
     n.add_argument("--topic", help="manufacturer or topic")
     n.add_argument("--flame", help="F.L.A.M.E. context, if applicable")
     n.add_argument("--notes", help="known technical facts / callout notes (provenance source)")
     n.add_argument("--note", help="general operator note")
+    n.add_argument("--technical-synthetic-override", dest="technical_synthetic_override",
+                   help="EXPLICIT owner override reason allowing synthetic narration on "
+                        "technical content (recorded verbatim in the project)")
     n.add_argument("--source-order", choices=["given", "mtime"], default="given")
 
     s = sub.add_parser("status", help="show Boiler Academy projects (read-only)")
