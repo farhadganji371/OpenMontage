@@ -54,6 +54,43 @@ class StepResult:
         return d
 
 
+def detect_chromium() -> dict[str, Any]:
+    """Prove Chromium is installed AND launches, with a clean Playwright lifecycle.
+
+    Order: start Playwright -> launch headless Chromium -> read version/executable
+    -> close the browser -> stop Playwright. Launching is a full driver
+    round-trip, so Playwright's internal connection ``init()`` task has
+    completed before ``stop()``. Stopping straight after ``start()`` without a
+    round-trip (e.g. reading only ``executable_path``) leaves that task
+    pending: Playwright cancels it and sets ``TargetClosedError`` on its
+    un-awaited future, and asyncio then prints "Task was destroyed but it is
+    pending!" / "Future exception was never retrieved" at loop close. This
+    helper never does that.
+    """
+    info: dict[str, Any] = {"ok": False, "executable": None, "version": None, "error": None}
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as exc:  # pragma: no cover
+        info["error"] = f"playwright not installed: {exc}"
+        return info
+    pw = sync_playwright().start()
+    browser = None
+    try:
+        info["executable"] = pw.chromium.executable_path
+        browser = pw.chromium.launch(headless=True)
+        info["version"] = browser.version
+        info["ok"] = True
+    except Exception as exc:
+        info["error"] = f"{exc.__class__.__name__}: {str(exc)[:160]}"
+    finally:
+        try:
+            if browser is not None:
+                browser.close()
+        finally:
+            pw.stop()
+    return info
+
+
 def playwright_versions() -> dict[str, str]:
     try:
         from importlib.metadata import version

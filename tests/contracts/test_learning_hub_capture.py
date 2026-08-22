@@ -86,13 +86,8 @@ def _chromium_ok() -> bool:
     if not _HAS_PW:
         return False
     try:
-        from playwright.sync_api import sync_playwright
-        p = sync_playwright().start()
-        try:
-            exe = p.chromium.executable_path
-        finally:
-            p.stop()
-        return bool(exe) and Path(exe).exists()
+        from tools.browser_capture.driver import detect_chromium
+        return bool(detect_chromium()["ok"])
     except Exception:
         return False
 
@@ -379,28 +374,34 @@ class TestConfigAndSecrets:
             cfg.require_base_url()
         assert "BA_LEARNING_HUB_BASE_URL" in str(exc.value)
 
-    @pytest.mark.parametrize("bad", ["ftp://hub.example.com", "hub.example.com", "https://", "https:// hub.com",
-                                     "https://user:pw@hub.example.com", "", None, "javascript:alert(1)"])
+    @pytest.mark.parametrize("bad", ["ftp://hub.demo-fixture.internal", "hub.demo-fixture.internal", "https://", "https:// hub.com",
+                                     "https://user:pw@hub.demo-fixture.internal", "", "   ", None, "javascript:alert(1)",
+                                     # placeholders / reserved example domains (DEFECT 1)
+                                     "https://REPLACE-WITH-THE-REAL-LEARNING-HUB-HOST",
+                                     "https://replace-with-the-real-learning-hub-host/",
+                                     "https://learn.example.com", "https://example.com", "https://hub.example.org",
+                                     "https://your-learning-hub.co.uk", "https://<your-host>", "https://hub.invalid",
+                                     "https://learning.test", "https://placeholder.academy"])
     def test_invalid_urls_rejected(self, bad):
         with pytest.raises(ConfigError):
             validate_base_url(bad)
 
     def test_valid_url_normalised(self):
-        assert validate_base_url("https://learn.example.com/") == "https://learn.example.com"
+        assert validate_base_url("https://learn.demo-fixture.internal/") == "https://learn.demo-fixture.internal"
 
     def test_env_and_local_layering(self, tmp_path):
         local = tmp_path / "local.yaml"
-        local.write_text(yaml.safe_dump({"learning_hub": {"base_url": "https://local.example.com"},
+        local.write_text(yaml.safe_dump({"learning_hub": {"base_url": "https://local.demo-fixture.internal"},
                                          "policy": {"blocked_click_keywords": []},   # must be IGNORED
                                          "paths": {"profile_dir": str(tmp_path / "p")}}), encoding="utf-8")
         cfg = load_config(TRACKED, local, env={})
-        assert cfg.base_url == "https://local.example.com"
+        assert cfg.base_url == "https://local.demo-fixture.internal"
         assert any(k.startswith("policy") for k in cfg.local_ignored_keys)
         assert len(cfg.policy["blocked_click_keywords"]) > 10
-        cfg2 = load_config(TRACKED, local, env={cfgmod.ENV_BASE_URL: "https://env.example.com/"})
-        assert cfg2.base_url == "https://env.example.com"
-        assert cfg2.url_allowed("https://env.example.com/courses")
-        assert cfg2.url_allowed("https://cdn.env.example.com/x")
+        cfg2 = load_config(TRACKED, local, env={cfgmod.ENV_BASE_URL: "https://env.demo-fixture.internal/"})
+        assert cfg2.base_url == "https://env.demo-fixture.internal"
+        assert cfg2.url_allowed("https://env.demo-fixture.internal/courses")
+        assert cfg2.url_allowed("https://cdn.env.demo-fixture.internal/x")
         assert not cfg2.url_allowed("https://evil.example.net/")
 
     def test_default_paths_outside_repo(self):
@@ -416,14 +417,14 @@ class TestConfigAndSecrets:
 
 class TestSession:
     def test_profile_inside_repo_refused(self, tmp_path):
-        cfg = _cfg(tmp_path, "https://hub.example.com",
+        cfg = _cfg(tmp_path, "https://hub.demo-fixture.internal",
                    paths={"profile_dir": str(REPO_ROOT / "scratch-profile")})
         with pytest.raises(ConfigError):
             ensure_profile_dir(cfg)
         assert not (REPO_ROOT / "scratch-profile").exists()
 
     def test_profile_dir_seeded_with_password_manager_off(self, tmp_path):
-        cfg = _cfg(tmp_path, "https://hub.example.com")
+        cfg = _cfg(tmp_path, "https://hub.demo-fixture.internal")
         prof = ensure_profile_dir(cfg)
         prefs = json.loads((prof / "Default" / "Preferences").read_text(encoding="utf-8"))
         assert prefs["credentials_enable_service"] is False
@@ -437,19 +438,19 @@ class TestSession:
         assert prefs["profile"]["password_manager_enabled"] is False
 
     def test_state_marker_has_no_secrets_and_status_transitions(self, tmp_path):
-        cfg = _cfg(tmp_path, "https://hub.example.com")
+        cfg = _cfg(tmp_path, "https://hub.demo-fixture.internal")
         assert session_status(cfg)["status"] == "MISSING"
         ensure_profile_dir(cfg)
-        st = write_state(cfg, landing_url="https://hub.example.com/dashboard?x=1",
+        st = write_state(cfg, landing_url="https://hub.demo-fixture.internal/dashboard?x=1",
                          playwright_version="1.62.0", browser_version="151")
         data = json.loads((cfg.profile_dir / "session-state.json").read_text(encoding="utf-8"))
         for forbidden in ("cookie", "token", "password", "otp", "secret", "session_id"):
             assert forbidden not in json.dumps(data).lower()
         assert data["landing_path"] == "/dashboard"
-        assert data["base_host"] == "hub.example.com"
+        assert data["base_host"] == "hub.demo-fixture.internal"
         assert read_state(cfg).logged_in_at == st.logged_in_at
         assert session_status(cfg)["status"] == "PRESENT"
-        cfg2 = _cfg(tmp_path, "https://other.example.com")
+        cfg2 = _cfg(tmp_path, "https://other.demo-fixture.internal")
         assert session_status(cfg2)["status"] == "HOST_MISMATCH"
 
 
@@ -513,28 +514,28 @@ class TestJourneysAndPolicy:
         assert j.state_change == "approved"
 
     @pytest.mark.parametrize("facts,allowed,why", [
-        ({"tag": "a", "href": "/courses", "resolved_href": "https://hub.example.com/courses", "text": "Courses"}, True, "ok"),
+        ({"tag": "a", "href": "/courses", "resolved_href": "https://hub.demo-fixture.internal/courses", "text": "Courses"}, True, "ok"),
         ({"tag": "button", "type": "button", "text": "Open menu"}, True, "ok"),
         ({"tag": "button", "type": "submit", "in_form": True, "is_submit": True, "text": "Go"}, False, "submit"),
         ({"tag": "button", "type": "button", "text": "Mark complete"}, False, "keyword"),
-        ({"tag": "a", "href": "/buy", "resolved_href": "https://hub.example.com/buy", "text": "Buy now"}, False, "keyword"),
+        ({"tag": "a", "href": "/buy", "resolved_href": "https://hub.demo-fixture.internal/buy", "text": "Buy now"}, False, "keyword"),
         ({"tag": "a", "href": "https://evil.example.net/x", "resolved_href": "https://evil.example.net/x", "text": "Partner"}, False, "origin"),
-        ({"tag": "a", "href": "mailto:someone@example.com", "text": "Email"}, False, "mailto"),
+        ({"tag": "a", "href": "mailto:someone@demo-fixture.internal", "text": "Email"}, False, "mailto"),
         ({"tag": "input", "type": "checkbox", "checkbox_like": True}, False, "toggle"),
         ({"tag": "input", "type": "text"}, False, "typing"),
-        ({"tag": "a", "href": "/logout", "resolved_href": "https://hub.example.com/logout", "text": "Log out"}, False, "keyword"),
+        ({"tag": "a", "href": "/logout", "resolved_href": "https://hub.demo-fixture.internal/logout", "text": "Log out"}, False, "keyword"),
         ({"tag": "button", "type": "button", "text": "Postcode lookup"}, True, "word boundary"),
         ({"tag": "button", "type": "button", "text": "Next", "disabled": True}, False, "disabled"),
     ])
     def test_click_guard(self, facts, allowed, why):
         cfg = load_config(TRACKED, None, env={})
-        guard = ClickGuard(cfg.policy, allowed_hosts={"hub.example.com"})
+        guard = ClickGuard(cfg.policy, allowed_hosts={"hub.demo-fixture.internal"})
         d = guard.decide(facts)
         assert d.allowed is allowed, f"{why}: {d.reason}"
 
     def test_guard_relaxes_only_with_owner_flag_but_never_origin_or_mailto(self):
         cfg = load_config(TRACKED, None, env={})
-        guard = ClickGuard(cfg.policy, allowed_hosts={"hub.example.com"}, allow_state_change=True)
+        guard = ClickGuard(cfg.policy, allowed_hosts={"hub.demo-fixture.internal"}, allow_state_change=True)
         assert guard.decide({"tag": "button", "type": "submit", "is_submit": True, "in_form": True,
                              "text": "Mark complete"}).allowed
         assert not guard.decide({"tag": "a", "href": "https://evil.example.net/", "resolved_href":
@@ -645,7 +646,7 @@ class TestCliOffline:
                        "capture", "courses"])
         assert rc == 2 and "BA_LEARNING_HUB_BASE_URL" in capsys.readouterr().out
         rc = cli.main(["--capture-root", str(tmp_path / "c"), "--profile-dir", str(tmp_path / "p"),
-                       "--base-url", "https://hub.example.com", "capture", "nope"])
+                       "--base-url", "https://hub.demo-fixture.internal", "capture", "nope"])
         assert rc == 2 and "unknown journey" in capsys.readouterr().out
 
     def test_doctor_runs(self, tmp_path, capsys):
@@ -1062,7 +1063,7 @@ class TestChannelsPure:
         assert len(rows) == 5 and all("NOT_INSPECTED" in r and " no " in r for r in rows)
         assert "Mentors & Trainers" in out
         assert not any("AVAILABLE" in r for r in rows)   # never claims availability before inspection
-        rc = cli.main(common + ["--base-url", "https://hub.example.com", "capture", "channel:plumbing"])
+        rc = cli.main(common + ["--base-url", "https://hub.demo-fixture.internal", "capture", "channel:plumbing"])
         assert rc == 2 and "unknown channel" in capsys.readouterr().out
 
 
@@ -1155,3 +1156,143 @@ class TestChannelsLive:
         assert "EMPTY" in out and "NOT_PRESENT" in out and "UNAVAILABLE_TO_DEMO_ACCOUNT" in out
         assert "AVAILABLE_WITH_PRIVACY_RISK" in out and m.run_id in out
         assert hub.non_get == []
+
+
+# ===========================================================================
+# 10. DOCTOR correction — placeholder URL rejection + clean Playwright lifecycle
+# ===========================================================================
+
+NOISE_MARKERS = ("Task was destroyed", "Future exception was never retrieved", "TargetClosedError")
+SCRIPT = REPO_ROOT / "scripts" / "boiler_academy_capture.py"
+
+
+def _placeholder_local(tmp_path: Path, url) -> Path:
+    p = tmp_path / "local.yaml"
+    p.write_text(yaml.safe_dump({"learning_hub": {"base_url": url}}), encoding="utf-8")
+    return p
+
+
+class TestDoctorCorrection:
+    def test_shipped_example_placeholder_is_rejected_explicitly(self):
+        from tools.browser_capture.config import EXAMPLE_LOCAL_CONFIG, placeholder_reason
+        ex = yaml.safe_load(EXAMPLE_LOCAL_CONFIG.read_text(encoding="utf-8"))
+        url = ex["learning_hub"]["base_url"]
+        with pytest.raises(ConfigError) as exc:
+            validate_base_url(url)
+        msg = str(exc.value)
+        assert "template placeholder" in msg
+        assert "Set the real Learning Hub URL in:" in msg
+        assert "config" in msg and "boiler-academy-learning-hub-capture.local.yaml" in msg
+        assert placeholder_reason("replace-with-the-real-learning-hub-host") is not None
+        assert placeholder_reason("hub.boileracademy-fixture.internal") is None
+        assert placeholder_reason("127.0.0.1") is None and placeholder_reason("localhost") is None
+
+    def test_null_and_empty_rejected_with_set_it_hint(self):
+        for bad in (None, "", "   "):
+            with pytest.raises(ConfigError) as exc:
+                validate_base_url(bad)
+            assert "Set the real Learning Hub URL in:" in str(exc.value)
+
+    def test_valid_https_accepted_and_http_loopback_tolerated(self):
+        assert validate_base_url("https://members.boiler-academy-fixture.internal/") == "https://members.boiler-academy-fixture.internal"
+        assert validate_base_url("https://hub.co.uk") == "https://hub.co.uk"
+        assert validate_base_url("http://127.0.0.1:8123/") == "http://127.0.0.1:8123"
+
+    def test_load_config_keeps_invalid_url_reportable_but_unusable(self, tmp_path):
+        local = _placeholder_local(tmp_path, "https://REPLACE-WITH-THE-REAL-LEARNING-HUB-HOST")
+        cfg = load_config(TRACKED, local, env={})
+        assert cfg.base_url_valid is False and cfg.base_host is None
+        assert "template placeholder" in (cfg.base_url_error or "")
+        with pytest.raises(ConfigError):
+            cfg.require_base_url()
+        with pytest.raises(ConfigError):
+            cfg.resolve_path("/courses")
+        assert "INVALID" in cfg.public_summary()["base_url"]
+        # env override with a real-looking URL wins and is valid
+        cfg2 = load_config(TRACKED, local, env={cfgmod.ENV_BASE_URL: "https://hub.demo-fixture.internal"})
+        assert cfg2.base_url_valid and cfg2.base_host == "hub.demo-fixture.internal"
+
+    def test_doctor_reports_missing_url_and_never_recommends_login(self, tmp_path, capsys):
+        local = _placeholder_local(tmp_path, "https://REPLACE-WITH-THE-REAL-LEARNING-HUB-HOST")
+        rc = cli.main(["--local-config", str(local), "--capture-root", str(tmp_path / "c"),
+                       "--profile-dir", str(tmp_path / "p"), "doctor"])
+        out = capsys.readouterr().out
+        assert rc == 1
+        assert "[MISSING] learning hub base_url" in out
+        assert "template placeholder" in out
+        assert "Set the real Learning Hub URL in:" in out and "boiler-academy-learning-hub-capture.local.yaml" in out
+        assert "[OK ] learning hub base_url" not in out
+        assert "login" not in out.split("Next:")[-1]           # no login recommendation
+        assert "Next: set the real Learning Hub URL" in out
+        # empty / null local value behaves the same
+        for val in ("", None):
+            local2 = _placeholder_local(tmp_path, val)
+            rc = cli.main(["--local-config", str(local2), "--capture-root", str(tmp_path / "c"),
+                           "--profile-dir", str(tmp_path / "p"), "doctor"])
+            out = capsys.readouterr().out
+            assert rc == 1 and "[MISSING] learning hub base_url" in out and "login" not in out.split("Next:")[-1]
+
+    def test_doctor_with_valid_url_expects_missing_session_and_recommends_login(self, tmp_path, capsys):
+        local = _placeholder_local(tmp_path, "https://members.boiler-academy-fixture.internal")
+        rc = cli.main(["--local-config", str(local), "--capture-root", str(tmp_path / "c"),
+                       "--profile-dir", str(tmp_path / "p"), "doctor"])
+        out = capsys.readouterr().out
+        assert "[OK ] learning hub base_url" in out and "members.boiler-academy-fixture.internal" in out
+        assert "[MISSING] saved session" in out
+        assert "Next: python scripts/boiler_academy_capture.py login" in out
+        assert rc == 0, out            # missing session is expected before first login — not a defect
+
+    def test_doctor_http_url_gets_https_note(self, tmp_path, capsys):
+        local = _placeholder_local(tmp_path, "http://members.boiler-academy-fixture.internal")
+        cli.main(["--local-config", str(local), "--capture-root", str(tmp_path / "c"),
+                  "--profile-dir", str(tmp_path / "p"), "doctor"])
+        out = capsys.readouterr().out
+        assert "[OK ] learning hub base_url" in out and "https:// is recommended" in out
+
+
+@browser_required
+class TestDoctorLifecycle:
+    def test_detect_chromium_is_clean_and_reports_version(self):
+        from tools.browser_capture.driver import detect_chromium
+        info = detect_chromium()
+        assert info["ok"] is True and info["version"] and Path(info["executable"]).exists()
+
+    def test_doctor_subprocess_exits_without_pending_task_or_targetclosed_noise(self, tmp_path):
+        """The owner's exact symptom: run the real command in a fresh interpreter and read stderr."""
+        local = _placeholder_local(tmp_path, "https://members.boiler-academy-fixture.internal")
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPT), "--local-config", str(local), "--capture-root", str(tmp_path / "c"),
+             "--profile-dir", str(tmp_path / "p"), "doctor"],
+            capture_output=True, text=True, timeout=180, cwd=str(REPO_ROOT))
+        for marker in NOISE_MARKERS:
+            assert marker not in proc.stderr, proc.stderr
+            assert marker not in proc.stdout
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert "[OK ] chromium" in proc.stdout and "launches OK" in proc.stdout
+        assert "[MISSING] saved session" in proc.stdout
+        assert proc.stderr.strip() == "", proc.stderr
+
+    def test_doctor_subprocess_with_placeholder_is_clean_and_exit_1(self, tmp_path):
+        local = _placeholder_local(tmp_path, "https://REPLACE-WITH-THE-REAL-LEARNING-HUB-HOST")
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPT), "--local-config", str(local), "--capture-root", str(tmp_path / "c"),
+             "--profile-dir", str(tmp_path / "p"), "doctor"],
+            capture_output=True, text=True, timeout=180, cwd=str(REPO_ROOT))
+        assert proc.returncode == 1
+        assert "[MISSING] learning hub base_url" in proc.stdout and "login" not in proc.stdout.split("Next:")[-1]
+        assert "[OK ] chromium" in proc.stdout
+        assert proc.stderr.strip() == "", proc.stderr
+
+    def test_session_probe_subprocess_is_clean(self, hub, tmp_path):
+        """The driver's own lifecycle (persistent context -> page -> close -> stop) in a fresh interpreter."""
+        cfg = _cfg(tmp_path, hub.base_url)
+        _login(cfg)
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPT), "--base-url", hub.base_url, "--profile-dir", str(cfg.profile_dir),
+             "--capture-root", str(cfg.capture_root), "--headless", "session", "--probe"],
+            capture_output=True, text=True, timeout=180, cwd=str(REPO_ROOT))
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert "Live probe: OK" in proc.stdout
+        for marker in NOISE_MARKERS:
+            assert marker not in proc.stderr
+        assert proc.stderr.strip() == "", proc.stderr

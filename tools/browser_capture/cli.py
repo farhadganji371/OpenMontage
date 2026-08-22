@@ -27,7 +27,7 @@ from tools.browser_capture.channels import (
     channel_journey_id, load_channel_library,
 )
 from tools.browser_capture.config import (
-    ENV_BASE_URL, LOCAL_CONFIG, REPO_ROOT, CaptureConfig, ConfigError, load_config,
+    ENV_BASE_URL, LOCAL_CONFIG, LOCAL_CONFIG_DISPLAY, REPO_ROOT, CaptureConfig, ConfigError, load_config,
 )
 from tools.browser_capture.journeys import JourneyError, load_journey_library, select_journeys
 from tools.browser_capture.manifest import (
@@ -103,14 +103,25 @@ def cmd_doctor(args) -> int:
     except Exception as exc:
         _print(f"FAIL tracked config: {exc}")
         return 2
-    # base URL
+    # base URL — validation only; no connection, no login
+    url_ok = False
+    url_problem = ""
     try:
         cfg.require_base_url()
+        url_ok = True
+        from urllib.parse import urlsplit as _us
+        scheme = _us(cfg.base_url).scheme
+        loopback = (cfg.base_host or "").lower() in ("localhost", "127.0.0.1", "::1")
+        note = "" if scheme == "https" or loopback else "  [note: http:// — https:// is recommended for production]"
         checks.append(("learning hub base_url", True, f"set ({cfg.base_host}) via "
-                       f"{'env' if os.environ.get(ENV_BASE_URL) else (cfg.local_path or 'override')}"))
-    except ConfigError:
+                       f"{'env' if os.environ.get(ENV_BASE_URL) else (cfg.local_path or 'override')}{note}"))
+    except ConfigError as exc:
+        first_line = (cfg.base_url_error or str(exc)).splitlines()[0]
+        # short reason for the Next: line ("it is the shipped template placeholder", "not set (empty/null)" …)
+        url_problem = first_line.split("is not usable: ", 1)[1].rstrip(".") if "is not usable: " in first_line \
+            else first_line.rstrip(".")
         checks.append(("learning hub base_url", False,
-                       f"not set — create {LOCAL_CONFIG.name} from the .example or set {ENV_BASE_URL}"))
+                       f"{first_line}\n{'':49}Set the real Learning Hub URL in: {LOCAL_CONFIG_DISPLAY}"))
     # playwright
     try:
         from importlib.metadata import version
@@ -121,17 +132,16 @@ def cmd_doctor(args) -> int:
         checks.append(("playwright (python)", False, "pip install playwright"))
     if pw_ver:
         cfg.apply_browsers_path_env()
+        from tools.browser_capture.driver import detect_chromium
         try:
-            from playwright.sync_api import sync_playwright
-            pw = sync_playwright().start()
-            try:
-                exe = pw.chromium.executable_path
-            finally:
-                pw.stop()
-            ok = bool(exe) and Path(exe).exists()
-            checks.append(("chromium", ok, exe if ok else "run: python -m playwright install chromium"))
-        except Exception as exc:
-            checks.append(("chromium", False, f"{exc.__class__.__name__}: {str(exc)[:120]}"))
+            info = detect_chromium()   # launches + closes headless Chromium; clean lifecycle
+        except Exception as exc:  # pragma: no cover - defensive
+            info = {"ok": False, "error": f"{exc.__class__.__name__}: {str(exc)[:120]}"}
+        if info["ok"]:
+            checks.append(("chromium", True, f"{info['version']} launches OK — {info['executable']}"))
+        else:
+            checks.append(("chromium", False, (info.get("error") or "not installed")
+                           + " — run: python -m playwright install chromium"))
     checks.append(("ffmpeg", shutil.which("ffmpeg") is not None, shutil.which("ffmpeg") or "not on PATH"))
     checks.append(("ffprobe", shutil.which("ffprobe") is not None, shutil.which("ffprobe") or "not on PATH"))
     # paths
@@ -173,13 +183,15 @@ def cmd_doctor(args) -> int:
     worst = 0
     for name, ok, detail in checks:
         _print(f"  [{'OK ' if ok else 'MISSING'}] {name:<36} {detail}")
-        if not ok and name not in ("saved session", "learning hub base_url"):
-            worst = 1
+        if not ok and name != "saved session":
+            worst = 1      # a missing session is expected before the first login; everything else is a defect
     _print("")
     if cfg.local_ignored_keys:
         _print(f"  note: local config keys ignored (not overridable): {cfg.local_ignored_keys}")
-    if not cfg.base_url:
-        _print("  Next: set the real Learning Hub URL locally, then run `login`.")
+    if not url_ok:
+        # never recommend login while the URL is unusable
+        _print(f"  Next: set the real Learning Hub URL in {LOCAL_CONFIG_DISPLAY} "
+               f"(learning_hub.base_url; currently: {url_problem or 'not set'}), then run doctor again.")
     elif st["status"] != "PRESENT":
         _print("  Next: python scripts/boiler_academy_capture.py login")
     else:

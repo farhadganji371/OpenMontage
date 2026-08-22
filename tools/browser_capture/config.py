@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
@@ -26,6 +27,9 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 TRACKED_CONFIG = REPO_ROOT / "config" / "boiler-academy-learning-hub-capture.yaml"
 LOCAL_CONFIG = REPO_ROOT / "config" / "boiler-academy-learning-hub-capture.local.yaml"
+
+EXAMPLE_LOCAL_CONFIG = REPO_ROOT / "config" / "boiler-academy-learning-hub-capture.local.yaml.example"
+LOCAL_CONFIG_DISPLAY = str(Path("config") / LOCAL_CONFIG.name)   # owner-facing relative path
 
 ENV_BASE_URL = "BA_LEARNING_HUB_BASE_URL"
 ENV_LOGIN_PATH = "BA_LEARNING_HUB_LOGIN_PATH"
@@ -47,6 +51,48 @@ class ConfigError(ValueError):
     """Raised for unusable configuration (missing/invalid URL, bad paths)."""
 
 
+# ---------------------------------------------------------------------------
+# Placeholder / non-real host detection. The shipped template value is checked
+# explicitly (constant + whatever the .example file currently ships), then
+# generic placeholder shapes, then RFC 2606 reserved example/test domains.
+# Loopback hosts stay valid so local fixtures can be used.
+# ---------------------------------------------------------------------------
+EXAMPLE_PLACEHOLDER_HOST = "replace-with-the-real-learning-hub-host"
+_PLACEHOLDER_HOST_RE = re.compile(
+    r"(replace[-_ ]?with|your[-_ ]|placeholder|change[-_]?me|<[^>]*>|^xxx|\bxxx\b|\btodo\b|"
+    r"learning[-_]hub[-_]host|real[-_]host|insert[-_]|fill[-_]in|enter[-_]your)", re.I)
+_RESERVED_TLDS = ("example", "invalid", "test")
+_RESERVED_HOSTS = ("example.com", "example.net", "example.org")
+
+
+def _shipped_placeholder_hosts() -> set[str]:
+    hosts = {EXAMPLE_PLACEHOLDER_HOST}
+    try:
+        data = yaml.safe_load(EXAMPLE_LOCAL_CONFIG.read_text(encoding="utf-8")) or {}
+        url = (data.get("learning_hub") or {}).get("base_url")
+        host = urlsplit(str(url)).hostname if url else None
+        if host:
+            hosts.add(host.lower())
+    except (OSError, ValueError, yaml.YAMLError):
+        pass
+    return hosts
+
+
+def placeholder_reason(host: Optional[str]) -> Optional[str]:
+    """Why a host is obviously not a real Learning Hub host, or None if it may be real."""
+    h = (host or "").strip().strip(".").lower()
+    if not h:
+        return "missing host"
+    if h in _shipped_placeholder_hosts():
+        return "it is the shipped template placeholder"
+    if _PLACEHOLDER_HOST_RE.search(h):
+        return "it looks like a placeholder, not a real host"
+    labels = h.split(".")
+    if h in _RESERVED_HOSTS or any(h.endswith("." + r) for r in _RESERVED_HOSTS) or labels[-1] in _RESERVED_TLDS:
+        return "it uses a reserved example/test domain"
+    return None
+
+
 def _deep_merge(base: dict, override: dict) -> dict:
     out = copy.deepcopy(base)
     for k, v in (override or {}).items():
@@ -57,26 +103,34 @@ def _deep_merge(base: dict, override: dict) -> dict:
     return out
 
 
+def _set_it_hint() -> str:
+    return (f"Set the real Learning Hub URL in:\n  {LOCAL_CONFIG_DISPLAY}\n"
+            f"(learning_hub.base_url — or env {ENV_BASE_URL}); https:// is recommended. "
+            "No login is performed by validation.")
+
+
 def validate_base_url(url: Optional[str]) -> str:
-    """Accept only absolute http(s) URLs with a host; return normalised form."""
-    if not url or not isinstance(url, str) or not url.strip():
-        raise ConfigError(
-            "Learning Hub base URL is not set.\n"
-            "Set it locally (never in tracked files):\n"
-            f"  - env {ENV_BASE_URL}=https://<your-learning-hub-host>\n"
-            f"  - or copy config/boiler-academy-learning-hub-capture.local.yaml.example\n"
-            f"    to {LOCAL_CONFIG.name} and fill in base_url"
-        )
+    """Accept only absolute http(s) URLs with a real-looking host; return normalised form.
+
+    Rejects: empty/null, non-http(s), missing host, embedded credentials,
+    whitespace, the shipped template placeholder, generic placeholder shapes and
+    RFC 2606 reserved example/test domains. Never contacts the URL.
+    """
+    if url is None or not isinstance(url, str) or not url.strip():
+        raise ConfigError("Learning Hub base URL is not set (empty/null).\n" + _set_it_hint())
     url = url.strip()
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https"):
-        raise ConfigError(f"Invalid Learning Hub URL {url!r}: scheme must be http or https")
+        raise ConfigError(f"Invalid Learning Hub URL {url!r}: scheme must be http:// or https://.\n" + _set_it_hint())
     if not parts.netloc or not parts.hostname:
-        raise ConfigError(f"Invalid Learning Hub URL {url!r}: missing host")
+        raise ConfigError(f"Invalid Learning Hub URL {url!r}: missing host.\n" + _set_it_hint())
     if parts.username or parts.password:
-        raise ConfigError("Learning Hub URL must not embed credentials (user:pass@host)")
+        raise ConfigError("Learning Hub URL must not embed credentials (user:pass@host).\n" + _set_it_hint())
     if any(ch.isspace() for ch in url):
-        raise ConfigError(f"Invalid Learning Hub URL {url!r}: contains whitespace")
+        raise ConfigError(f"Invalid Learning Hub URL {url!r}: contains whitespace.\n" + _set_it_hint())
+    reason = placeholder_reason(parts.hostname)
+    if reason:
+        raise ConfigError(f"Learning Hub base URL {url!r} is not usable: {reason}.\n" + _set_it_hint())
     return url.rstrip("/")
 
 
@@ -86,18 +140,26 @@ class CaptureConfig:
     tracked_path: Path
     local_path: Optional[Path]
     local_ignored_keys: list[str] = field(default_factory=list)
+    # Set when the configured base_url failed validation (placeholder, reserved
+    # domain, bad syntax). Loading never fails on it so `doctor` can report it;
+    # every browser command calls require_base_url() and refuses to start.
+    base_url_error: Optional[str] = None
 
     # ----- learning hub -----
     @property
     def base_url(self) -> Optional[str]:
         return self.raw["learning_hub"].get("base_url")
 
+    @property
+    def base_url_valid(self) -> bool:
+        return bool(self.base_url) and self.base_url_error is None
+
     def require_base_url(self) -> str:
         return validate_base_url(self.base_url)
 
     @property
     def base_host(self) -> Optional[str]:
-        if not self.base_url:
+        if not self.base_url_valid:
             return None
         return urlsplit(self.base_url).hostname
 
@@ -232,8 +294,9 @@ class CaptureConfig:
     def public_summary(self) -> dict[str, Any]:
         """Safe-to-print view (no secrets exist, but keep it short)."""
         return {
-            "base_url": self.base_url or "(not set)",
-            "login_url": (self.login_url if self.base_url else "(not set)"),
+            "base_url": (self.base_url if self.base_url_valid else
+                         ("(not set)" if not self.base_url else "(INVALID: " + (self.base_url_error or "").splitlines()[0] + ")")),
+            "login_url": (self.login_url if self.base_url_valid else "(not set)"),
             "profile_dir": str(self.profile_dir),
             "capture_root": str(self.capture_root),
             "journey_library": str(self.journey_library_path),
@@ -309,8 +372,15 @@ def load_config(
     if overrides:
         raw = _deep_merge(raw, overrides)
 
-    if raw["learning_hub"].get("base_url"):
-        raw["learning_hub"]["base_url"] = validate_base_url(raw["learning_hub"]["base_url"])
+    base_url_error: Optional[str] = None
+    configured = raw["learning_hub"].get("base_url")
+    if configured not in (None, ""):
+        try:
+            raw["learning_hub"]["base_url"] = validate_base_url(str(configured))
+        except ConfigError as exc:
+            # keep the raw value only so doctor can say WHY it is unusable; it is never used
+            base_url_error = str(exc)
+            raw["learning_hub"]["base_url"] = str(configured)
 
     return CaptureConfig(raw=raw, tracked_path=Path(tracked_path), local_path=used_local,
-                         local_ignored_keys=ignored)
+                         local_ignored_keys=ignored, base_url_error=base_url_error)

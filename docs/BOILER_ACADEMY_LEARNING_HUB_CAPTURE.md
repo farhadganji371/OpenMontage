@@ -23,10 +23,14 @@ python scripts/boiler_academy_capture.py <command>
 python scripts/boiler_academy_capture.py doctor
 ```
 
-Confirms Playwright + Chromium, ffmpeg/ffprobe, that the profile and capture
-folders are outside Git, that the local config is gitignored, and that the
-journey library passes the read-only policy. Two lines stay "MISSING" until
-you do steps 1–2: the Learning Hub URL and the saved session.
+Confirms Playwright + Chromium (it launches and closes a headless Chromium
+once), ffmpeg/ffprobe, that the profile and capture folders are outside Git,
+that the local config is gitignored, and that the journey and channel
+libraries load. Two lines stay "MISSING" until you do steps 1–2: the Learning
+Hub URL and the saved session. The URL check is strict: the template
+placeholder, `example.com`-style and `.test`/`.invalid` hosts, empty values
+and non-http(s) values are all reported `[MISSING]`, and doctor will not
+suggest `login` until a real URL is set. Doctor never contacts the URL.
 
 If Playwright is not installed in the `.venv`:
 
