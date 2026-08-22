@@ -228,7 +228,7 @@ def cmd_login(args) -> int:
     _print("  If the site uses session-only cookies you will simply log in again next time.")
     _print("  A small marker file records the time and host — no secrets.")
     _print("")
-    with BrowserDriver(cfg, headless=False, log=_print) as driver:
+    with BrowserDriver(cfg, headless=bool(getattr(args, "headless", False)), log=_print) as driver:
         driver.new_page()
         r = driver.goto(login_url)
         if not r.ok:

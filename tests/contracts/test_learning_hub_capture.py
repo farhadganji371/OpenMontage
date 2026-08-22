@@ -28,6 +28,9 @@ Guarantees proven here:
   * CHANNEL dimension: five planned channels, observed-state classification,
     explicit-evidence content assignment (else UNCLASSIFIED), channel metadata
     in manifests, refusal to capture unobserved / empty / inaccessible channels
+  * LIFECYCLE: the persistent context keeps a keepalive page and never passes
+    through zero pages (create-then-close), so new_page()/login/sequential
+    captures never hit Target.createTarget "Failed to open a new tab"
 """
 from __future__ import annotations
 
@@ -633,8 +636,16 @@ class TestManifestAndStaleness:
 # ===========================================================================
 
 class TestCliOffline:
+    """Offline CLI behaviour. Every call isolates --local-config to a nonexistent
+    path so the suite never reads the owner's real local config or contacts the
+    real Learning Hub, regardless of machine state."""
+
+    def _iso(self, tmp_path, *args):
+        return ["--local-config", str(tmp_path / "none.yaml"),
+                "--capture-root", str(tmp_path / "c"), "--profile-dir", str(tmp_path / "p"), *args]
+
     def test_list_and_policy_work_without_inspection(self, tmp_path, capsys):
-        rc = cli.main(["--capture-root", str(tmp_path / "c"), "--profile-dir", str(tmp_path / "p"), "list"])
+        rc = cli.main(self._iso(tmp_path, "list"))
         out = capsys.readouterr().out
         assert rc == 0 and "06-courses" in out and "run inspect" in out
         assert cli.main(["policy"]) == 0
@@ -642,22 +653,22 @@ class TestCliOffline:
         assert "mark lessons complete" in out and "store credentials" in out
 
     def test_capture_without_url_or_unknown_journey_exits_2(self, tmp_path, capsys):
-        rc = cli.main(["--capture-root", str(tmp_path / "c"), "--profile-dir", str(tmp_path / "p"),
-                       "capture", "courses"])
+        # no base_url anywhere (local config isolated) -> refuse, never contact any host
+        rc = cli.main(self._iso(tmp_path, "capture", "courses"))
         assert rc == 2 and "BA_LEARNING_HUB_BASE_URL" in capsys.readouterr().out
-        rc = cli.main(["--capture-root", str(tmp_path / "c"), "--profile-dir", str(tmp_path / "p"),
-                       "--base-url", "https://hub.demo-fixture.internal", "capture", "nope"])
+        rc = cli.main(self._iso(tmp_path, "--base-url", "https://hub.demo-fixture.internal", "capture", "nope"))
         assert rc == 2 and "unknown journey" in capsys.readouterr().out
 
     def test_doctor_runs(self, tmp_path, capsys):
-        rc = cli.main(["--capture-root", str(tmp_path / "c"), "--profile-dir", str(tmp_path / "p"), "doctor"])
+        rc = cli.main(self._iso(tmp_path, "doctor"))
         out = capsys.readouterr().out
         assert "journey library" in out and "outside repo" in out
-        assert rc in (0, 1)
+        # isolated: base_url unset -> MISSING -> exit 1, and no login recommendation
+        assert "[MISSING] learning hub base_url" in out and "login" not in out.split("Next:")[-1]
+        assert rc == 1
 
     def test_handoff_without_captures_exits_2(self, tmp_path, capsys):
-        rc = cli.main(["--capture-root", str(tmp_path / "c"), "--profile-dir", str(tmp_path / "p"),
-                       "handoff", "--journeys", "courses"])
+        rc = cli.main(self._iso(tmp_path, "handoff", "--journeys", "courses"))
         assert rc == 2
 
 
@@ -1296,3 +1307,147 @@ class TestDoctorLifecycle:
         for marker in NOISE_MARKERS:
             assert marker not in proc.stderr
         assert proc.stderr.strip() == "", proc.stderr
+
+
+# ===========================================================================
+# 11. LIVE-LOGIN LIFECYCLE — persistent context never passes through zero pages
+# ===========================================================================
+
+def _live_pages(ctx):
+    return [p for p in ctx.pages if not p.is_closed()]
+
+
+@browser_required
+class TestPageLifecycle:
+    def test_start_keeps_one_bootstrap_keepalive_page(self, hub, tmp_path):
+        from tools.browser_capture.driver import BrowserDriver
+        cfg = _cfg(tmp_path, hub.base_url)
+        d = BrowserDriver(cfg, headless=True)
+        d.start()
+        try:
+            assert d._keepalive is not None and not d._keepalive.is_closed()
+            assert len(_live_pages(d.context)) >= 1        # never zero
+            assert d.page is None                          # no working page yet
+        finally:
+            d.stop()
+        assert d.context is None
+
+    def test_first_new_page_succeeds_and_context_has_two_pages(self, hub, tmp_path):
+        from tools.browser_capture.driver import BrowserDriver
+        cfg = _cfg(tmp_path, hub.base_url)
+        with BrowserDriver(cfg, headless=True) as d:
+            page = d.new_page()                            # the failing call in the owner report
+            assert page is not None and d.page is page
+            assert d._keepalive is not None and not d._keepalive.is_closed()
+            assert len(_live_pages(d.context)) == 2        # keepalive + working page
+            r = d.goto("/dev-login")
+            assert r.ok
+
+    def test_context_never_created_with_zero_pages(self, hub, tmp_path, monkeypatch):
+        """The core regression: spy on BrowserContext.new_page and prove every
+        working-page creation happens while >=1 page (the keepalive) is open."""
+        from playwright.sync_api import BrowserContext
+        from tools.browser_capture.capture import run_capture
+        from tools.browser_capture.inspector import run_inspection
+        counts: list[int] = []
+        orig = BrowserContext.new_page
+        def spy(self, *a, **k):
+            counts.append(len([p for p in self.pages if not p.is_closed()]))
+            return orig(self, *a, **k)
+        monkeypatch.setattr(BrowserContext, "new_page", spy)
+        cfg = _cfg(tmp_path, hub.base_url)
+        _login(cfg)
+        js = [parse_journey(_journey(), cfg.policy),
+              parse_journey(_journey("11-resources", 11, "Resources"), cfg.policy)]
+        run_inspection(cfg, js, headless=True, channels=None, inventory=False, log=lambda m: None)
+        m = run_capture(cfg, js, headless=True, require_inspection=False, log=lambda m: None)
+        assert m.data["summary"]["captured"] == 2
+        assert counts, "no context.new_page calls were observed"
+        assert min(counts) >= 1, f"a page was created in a zero-page context: {counts}"
+
+    def test_sequential_new_page_and_close_page_stay_usable(self, hub, tmp_path):
+        from tools.browser_capture.driver import BrowserDriver
+        cfg = _cfg(tmp_path, hub.base_url)
+        _login(cfg)
+        with BrowserDriver(cfg, headless=True) as d:
+            for i in range(3):
+                d.new_page()
+                assert len(_live_pages(d.context)) >= 1
+                r = d.goto("/")
+                assert r.ok, f"iteration {i}: {r.detail}"
+                d.close_page()
+                # after closing the working page the keepalive keeps the context alive
+                assert d._keepalive is not None and not d._keepalive.is_closed()
+                assert len(_live_pages(d.context)) >= 1
+
+    def test_double_new_page_without_close_closes_previous_after_replacement(self, hub, tmp_path):
+        from tools.browser_capture.driver import BrowserDriver
+        cfg = _cfg(tmp_path, hub.base_url)
+        _login(cfg)
+        with BrowserDriver(cfg, headless=True) as d:
+            p1 = d.new_page()
+            d.goto("/")
+            p2 = d.new_page()                              # no close_page in between
+            assert p2 is not p1
+            assert p1.is_closed()                          # previous working page closed…
+            assert not p2.is_closed()                      # …only after the replacement existed
+            assert d._keepalive is not None and not d._keepalive.is_closed()
+            assert len(_live_pages(d.context)) == 2        # keepalive + p2
+
+    def test_login_flow_opens_first_page_and_reaches_dashboard(self, hub, tmp_path, capsys, monkeypatch):
+        _login(cfg := _cfg(tmp_path, hub.base_url))        # seed the persistent session
+        monkeypatch.setattr("builtins.input", lambda *a, **k: "")
+        rc = cli.main(["--base-url", hub.base_url, "--profile-dir", str(cfg.profile_dir),
+                       "--capture-root", str(cfg.capture_root), "--headless", "login"])
+        out = capsys.readouterr().out
+        assert rc == 0, out
+        assert "Session marker written" in out
+        assert "still looks like a login screen" not in out          # actually reached the dashboard
+        assert "Failed to open a new tab" not in out and "Target.createTarget" not in out
+        assert read_state(cfg) is not None
+
+    def test_recorded_two_journey_capture_keeps_independent_videos_and_no_keepalive_leftover(self, hub, tmp_path):
+        from tools.browser_capture.capture import run_capture
+        cfg = _cfg(tmp_path, hub.base_url)
+        _login(cfg)
+        js = [parse_journey(_journey(), cfg.policy),
+              parse_journey(_journey("11-resources", 11, "Resources"), cfg.policy)]
+        m = run_capture(cfg, js, headless=True, require_inspection=False, log=lambda mm: None)
+        assert m.data["summary"]["captured"] == 2
+        vids = {jid: Path(m.journey(jid)["video"]["path"]) for jid in ("06-courses", "11-resources")}
+        assert all(p.exists() and p.suffix == ".mp4" for p in vids.values())
+        assert vids["06-courses"] != vids["11-resources"]
+        assert m.journey("06-courses")["sha256"] != m.journey("11-resources")["sha256"]
+        # the keepalive's blank recording must not linger
+        raw = m.run_dir / "videos" / "raw"
+        assert not raw.exists() or not list(raw.glob("*.webm"))
+        assert hub.non_get == []
+
+    def test_capture_subprocess_exits_clean(self, hub, tmp_path):
+        """Whole capture in a fresh interpreter: no TargetClosedError / pending-task noise."""
+        cfg = _cfg(tmp_path, hub.base_url)
+        _login(cfg)
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPT), "--base-url", hub.base_url, "--profile-dir", str(cfg.profile_dir),
+             "--capture-root", str(cfg.capture_root), "--headless", "capture", "courses"],
+            capture_output=True, text=True, timeout=240, cwd=str(REPO_ROOT))
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert "captured=1" in proc.stdout
+        assert "Failed to open a new tab" not in (proc.stdout + proc.stderr)
+        for marker in NOISE_MARKERS:
+            assert marker not in proc.stderr, proc.stderr
+        assert proc.stderr.strip() == "", proc.stderr
+
+    def test_no_cookie_apis_and_no_secret_logging_after_lifecycle_change(self):
+        src = "".join(f.read_text(encoding="utf-8") for f in (REPO_ROOT / "tools" / "browser_capture").glob("*.py"))
+        for forbidden in (".cookies(", "add_cookies", "clear_cookies", "storage_state", "expires"):
+            assert forbidden not in src, forbidden
+        # keepalive/lifecycle code touches pages only — no cookie/token/credential APIs
+        driver_src = (REPO_ROOT / "tools" / "browser_capture" / "driver.py").read_text(encoding="utf-8")
+        assert "bring_to_front" in driver_src and "_keepalive" in driver_src
+        low = driver_src.lower()
+        for forbidden in ("cookie", "add_cookies", "clear_cookies", "storage_state",
+                          "set_extra_http_headers", "authorization"):
+            assert forbidden not in low, forbidden
+        # "password" only ever appears as the read-only login-screen probe field, never a value
+        assert "password" not in low.replace("password_fields", "").replace("password_manager", "")

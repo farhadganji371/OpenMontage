@@ -168,6 +168,25 @@ def run_capture(cfg: CaptureConfig, journeys: list[Journey], *, label: str = "ca
     raw_dir = run_dir / "videos" / "raw"
     log(f"Capture run {manifest.run_id}\n  {run_dir}")
 
+    def _prune_raw_webms() -> None:
+        """Delete intermediate/stray .webm (probe page, keepalive bootstrap) that
+        are not a kept journey recording. Safe to call before and after stop()."""
+        if not raw_dir.exists():
+            return
+        for p in raw_dir.glob("*.webm"):
+            if cfg.recording.get("keep_raw_webm", False):
+                continue
+            referenced = any((rec.get("raw_webm") == str(p)) or
+                             ((rec.get("video") or {}).get("raw_webm_kept") == str(p))
+                             for rec in manifest.data["journeys"].values())
+            if not referenced:
+                p.unlink(missing_ok=True)
+        try:
+            if not any(raw_dir.iterdir()):
+                raw_dir.rmdir()
+        except OSError:
+            pass
+
     todo: list[Journey] = []
     for j in journeys:
         rec = manifest.journey(j.id) or {}
@@ -339,19 +358,10 @@ def run_capture(cfg: CaptureConfig, journeys: list[Journey], *, label: str = "ca
             log(f"[{j.id}] CAPTURED {final_mp4.name} {video['probe']['width']}x{video['probe']['height']} "
                 f"{video['probe']['duration_seconds']}s sha256 {video['sha256'][:16]}…")
         # tidy stray raw recordings (probe page, initial blank page)
-        if raw_dir.exists():
-            for p in raw_dir.glob("*.webm"):
-                if not cfg.recording.get("keep_raw_webm", False):
-                    referenced = any((rec.get("raw_webm") == str(p)) or
-                                     ((rec.get("video") or {}).get("raw_webm_kept") == str(p))
-                                     for rec in manifest.data["journeys"].values())
-                    if not referenced:
-                        p.unlink(missing_ok=True)
-            try:
-                if not any(raw_dir.iterdir()):
-                    raw_dir.rmdir()
-            except OSError:
-                pass
+        _prune_raw_webms()
+    # again after the context closed — the keepalive video is finalised at
+    # context.close(), which happens on leaving the `with` block above
+    _prune_raw_webms()
     manifest.data["finished_at"] = now_iso()
     manifest.save()
     return manifest

@@ -124,6 +124,12 @@ class BrowserDriver:
         self._page_created_at: float = 0.0
         self._last_nav_ready: float = 0.0
         self._creating_page: bool = False
+        # A persistent context must never be driven through ZERO pages, or the
+        # next Target.createTarget can fail ("Failed to open a new tab") on
+        # Windows/Chromium 151. The bootstrap page is kept alive for the whole
+        # session; working pages are created alongside it.
+        self._keepalive = None
+        self._keepalive_video_path: Optional[Path] = None
 
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> "BrowserDriver":
@@ -164,9 +170,34 @@ class BrowserDriver:
         self.browser_version = getattr(self.context.browser, "version", "") if self.context.browser else ""
         self.context.set_default_navigation_timeout(float(b.get("navigation_timeout_seconds", 30)) * 1000)
         self.context.set_default_timeout(float(b.get("action_timeout_seconds", 10)) * 1000)
-        # the persistent context opens one blank page; close it so every journey
-        # page (and its video clock) starts fresh
-        for p in list(self.context.pages):
+        # Keep the bootstrap page alive as a "keepalive" for the whole session
+        # so the context always has >=1 page. Working pages (login / inspect /
+        # each journey) are created alongside it; it is closed only by
+        # context.close() in stop(). This is the fix for the owner's
+        # "Target.createTarget: Failed to open a new tab" at first login.
+        alive = [p for p in self.context.pages if not p.is_closed()]
+        if alive:
+            self._keepalive = alive[0]
+            extras = alive[1:]
+        else:  # pragma: no cover - a persistent context always opens one page
+            self._creating_page = True
+            try:
+                self._keepalive = self.context.new_page()
+            finally:
+                self._creating_page = False
+            extras = []
+        try:
+            self._keepalive.goto("about:blank")
+        except Exception:
+            pass
+        if self.record_video_dir is not None:
+            try:
+                self._keepalive_video_path = Path(self._keepalive.video.path())
+            except Exception:
+                self._keepalive_video_path = None
+        # any extra bootstrap pages (rare) may be closed now — the keepalive
+        # remains, so the context never reaches zero pages
+        for p in extras:
             try:
                 p.close()
             except Exception:
@@ -178,7 +209,7 @@ class BrowserDriver:
 
     def _on_new_page(self, page) -> None:
         # a popup/new tab opened by the platform while a journey page is active
-        if self._creating_page or self.page is None or page is self.page:
+        if self._creating_page or self.page is None or page is self.page or page is self._keepalive:
             return
         self.closed_popups += 1
         try:
@@ -187,16 +218,17 @@ class BrowserDriver:
             pass
 
     def new_page(self):
-        """Fresh page (its own video when recording). Closes the previous page."""
-        if self.page is not None:
-            try:
-                self.page.close()
-            except Exception:
-                pass
-            self.page = None
+        """Fresh page (its own video when recording).
+
+        The replacement page is created BEFORE the previous working page is
+        closed, and the keepalive page is never closed here, so the persistent
+        context never passes through zero pages — the create-then-close order
+        is what fixes "Target.createTarget: Failed to open a new tab".
+        """
+        previous = self.page
         self._creating_page = True
         try:
-            page = self.context.new_page()
+            page = self.context.new_page()          # keepalive (+previous) still open
         finally:
             self._creating_page = False
         self.page = page
@@ -209,6 +241,18 @@ class BrowserDriver:
         if self.cfg.policy.get("log_non_get_requests", True):
             page.on("request", self._on_request)
         page.on("console", self._on_console)
+        try:
+            page.bring_to_front()
+        except Exception:
+            pass
+        # only NOW that the replacement exists do we close the previous working
+        # page (never the keepalive)
+        if previous is not None and previous is not self._keepalive:
+            try:
+                if not previous.is_closed():
+                    previous.close()
+            except Exception:
+                pass
         return page
 
     def _on_dialog(self, dialog) -> None:
@@ -235,13 +279,14 @@ class BrowserDriver:
             pass
 
     def close_page(self, save_as: Optional[Path] = None) -> Optional[Path]:
-        """Close the current page; return its raw video path (if recording).
+        """Close the current working page; return its raw video path (if recording).
 
         With ``save_as`` the recording is written to that path — Playwright's
         ``save_as`` waits until the page is closed and the file fully saved —
-        and the auto-named original is deleted.
+        and the auto-named original is deleted. The keepalive page is never
+        closed here, so the context keeps >=1 page for the next new_page().
         """
-        if self.page is None:
+        if self.page is None or self.page is self._keepalive:
             return None
         video_path: Optional[Path] = None
         try:
@@ -270,12 +315,21 @@ class BrowserDriver:
         finally:
             try:
                 if self.context is not None:
-                    self.context.close()
+                    self.context.close()   # closes the keepalive too; finalises videos
             finally:
                 self.context = None
+                self._keepalive = None
                 if self._pw is not None:
                     self._pw.stop()
                     self._pw = None
+        # the keepalive's own blank recording is never a journey capture — drop it
+        if self._keepalive_video_path is not None:
+            try:
+                if self._keepalive_video_path.exists():
+                    self._keepalive_video_path.unlink()
+            except OSError:
+                pass
+            self._keepalive_video_path = None
 
     def __enter__(self) -> "BrowserDriver":
         return self.start()
