@@ -13,6 +13,17 @@
 #   * privacy: `privacy.expected` + `masking_hints` tell downstream production
 #     what to blur; runtime findings can raise the classification, never lower it.
 #
+# LIVE-OBSERVED LESSON ROUTE (demo-member inspection, 2026-08-22):
+#   The Learning Hub exposes lessons as  /courses/<courseId>/<lessonId>  —
+#   there is no "/lesson" or "/lessons/" segment anywhere, which is why the
+#   earlier href*='lesson' selectors matched nothing. Opening a course card on
+#   /courses lands DIRECTLY on that course's first lesson page (the player),
+#   which carries the lesson sidebar: a "Next Lesson" link plus numbered lesson
+#   links ("1. …", "2. …") and module accordion buttons. Journeys 07/08 use the
+#   accessible role+name of those lesson links (stable), not class names or
+#   nth-child chains. "Mark complete" is a button on that page and stays
+#   blocked by the read-only click guard.
+#
 # Step vocabulary: open_area | goto | settle | wait | scroll | hover | focus |
 #                  click | key | back | screenshot | note
 # Targets: {selector: css} | {selector_any: [css,...]} | {role: link, name: "regex"}
@@ -182,7 +193,8 @@ journeys:
     number: 7
     name: "Inside a Course"
     production_label: "Inside a Course walkthrough"
-    description: "Opening one course: overview, module/lesson list, structure."
+    description: "Opening one course: the course lands on its first lesson page, which shows the
+                  module/lesson sidebar and course structure (live route /courses/<courseId>/<lessonId>)."
     area:
       nav_names: ["Courses", "Classroom", "Training", "My courses"]
       candidate_paths: ["/courses", "/classroom", "/training"]
@@ -200,8 +212,11 @@ journeys:
       - {action: screenshot, name: "course-overview"}
       - {action: scroll, direction: down, pixels: 700}
       - {action: wait, seconds: 1.2}
-      - {action: hover, target: {selector_any: ["main a[href*='lesson']", "[class*='lesson' i] a[href]",
-                                               "[class*='module' i] a[href]"], nth: 0}, optional: true}
+      # lesson entries in the sidebar: accessible links named "1. …", "2. …"
+      - {action: hover, target: {role: link, name: "^\\s*\\d+\\.\\s"}, optional: true}
+      - {action: wait, seconds: 0.8}
+      # module accordion headers (read-only reveal of the course structure)
+      - {action: hover, target: {role: link, name: "^\\s*Next Lesson\\s*$"}, optional: true}
       - {action: scroll, direction: down, pixels: 500}
       - {action: wait, seconds: 1.0}
       - {action: scroll, direction: top}
@@ -210,7 +225,10 @@ journeys:
     number: 8
     name: "Lesson Player"
     production_label: "Lesson Player walkthrough"
-    description: "Opening a lesson and showing the player layout, notes and navigation (video is NOT played to completion; no progress is marked)."
+    description: "The lesson player: opening a course lands on its first lesson, then a numbered
+                  lesson link in the sidebar opens the next lesson (live route
+                  /courses/<courseId>/<lessonId>). The video is NOT played to completion and no
+                  progress is marked — 'Mark complete' is blocked by the read-only policy."
     area:
       nav_names: ["Courses", "Classroom", "Training", "My courses"]
       candidate_paths: ["/courses", "/classroom", "/training"]
@@ -225,17 +243,29 @@ journeys:
       - {action: click, target: {selector_any: ["main a[href*='/courses/']", "main a[href*='course']",
                                                "[class*='course' i] a[href]", "main article a[href]"], nth: 0}}
       - {action: settle}
-      - {action: click, target: {selector_any: ["main a[href*='lesson']", "[class*='lesson' i] a[href]",
-                                               "[class*='module' i] a[href]", "main a[href*='/lessons/']"], nth: 0}}
-      - {action: settle}
+      # the course card lands on the first lesson — this IS the player
       - {action: screenshot, name: "lesson-player"}
+      - {action: wait, seconds: 2.0}
+      # lesson media where the lesson has it; this demo-safe lesson is text/image
+      # based (no <video>/<iframe> observed), so the media hover stays optional
+      - {action: hover, target: {selector_any: ["main video", "main iframe[title]",
+                                               "main [class*='player' i]", "main [class*='aspect' i]"],
+                                 nth: 0}, optional: true}
+      - {action: wait, seconds: 1.0}
+      # player section tabs (Overview / Resources / Discussion) — viewed, never submitted
+      - {action: hover, target: {role: button, name: "^\\s*Overview\\s*$"}, optional: true}
+      - {action: wait, seconds: 0.8}
+      # lesson entry: the numbered lesson links in the sidebar ("2. …" = next lesson)
+      - {action: click, target: {role: link, name: "^\\s*\\d+\\.\\s", nth: 1}}
+      - {action: settle}
+      - {action: screenshot, name: "lesson-player-second-lesson"}
       - {action: wait, seconds: 2.0}
       - {action: scroll, direction: down, pixels: 500}
       - {action: wait, seconds: 1.0}
       - {action: scroll, direction: top}
-      - {action: hover, target: {selector_any: ["video", "iframe", "[class*='player' i]"], nth: 0}, optional: true}
       - {action: wait, seconds: 1.0}
-      - {action: note, text: "Play/complete controls are not activated; the 'Mark complete' button is blocked by policy."}
+      - {action: note, text: "Play/complete controls are not activated; the 'Mark complete' button present on this
+                              page is blocked by the read-only click guard and was never clicked."}
 
   - id: "09-progress-mark-complete"
     number: 9
