@@ -1,0 +1,27 @@
+# Boiler Academy Learning Hub capture — LOCAL override (example)
+#
+# Copy this file to:  config/boiler-academy-learning-hub-capture.local.yaml
+# That file is gitignored. It is the ONLY tracked-code-free place for the real
+# Learning Hub URL and machine-specific paths. It must never contain a password,
+# token, cookie or OTP — the capture layer has no field for them and never asks.
+#
+# Alternative: environment variables BA_LEARNING_HUB_BASE_URL,
+# BA_LEARNING_HUB_LOGIN_PATH, BA_LEARNING_HUB_PROFILE_DIR,
+# BA_LEARNING_HUB_CAPTURE_ROOT, BA_LEARNING_HUB_BROWSERS_PATH (env wins).
+
+learning_hub:
+  base_url: "https://REPLACE-WITH-THE-REAL-LEARNING-HUB-HOST"   # e.g. https://learn.example.com
+  login_path: null            # e.g. "/login" — leave null to open base_url for login
+  # allowed_hosts: ["cdn.example.com"]      # extra same-origin hosts, if needed
+  # login_url_markers: ["/login"]            # refine after the first inspection
+  # logged_in_selector: "a[href*='logout']"  # optional stronger logged-in probe
+
+paths:
+  profile_dir: "D:/OpenMontageData/browser-profiles/boiler-academy-demo"
+  capture_root: "D:/OpenMontageData/captures/boiler-academy-learning-hub"
+  # browsers_path: "D:/OpenMontageData/browser-runtime/ms-playwright"  # optional
+
+# browser:
+#   headless: false
+#   locale: "en-GB"
+#   timezone: "Europe/London"

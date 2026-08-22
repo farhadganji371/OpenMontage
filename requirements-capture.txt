@@ -1,0 +1,6 @@
+# OpenMontage - Browser capture layer (Boiler Academy Learning Hub demo capture)
+# Optional extra: install only if you use scripts/boiler_academy_capture.py
+#   .venv/Scripts/python -m pip install -r requirements-capture.txt
+#   .venv/Scripts/python -m playwright install chromium
+-r requirements.txt
+playwright>=1.45

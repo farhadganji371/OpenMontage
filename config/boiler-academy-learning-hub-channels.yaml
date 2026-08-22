@@ -1,0 +1,97 @@
+# Boiler Academy Learning Hub — TRAINING CHANNELS (content-family dimension)
+#
+# The journey library describes PLATFORM FEATURES (Courses, Resources,
+# Discussions …). This file describes the separate CHANNEL / CONTENT-FAMILY
+# dimension: the Boiler Academy training channels the owner plans to run.
+#
+# PLANNED inventory — NOT a claim that any channel is live. Every channel
+# starts NOT_INSPECTED. Only `inspect` can move it to an observed state
+# (AVAILABLE / AVAILABLE_WITH_PRIVACY_RISK / EMPTY /
+# UNAVAILABLE_TO_DEMO_ACCOUNT / NOT_PRESENT), from member-visible evidence.
+# Content (courses, resources, discussions, events) is assigned to a channel
+# ONLY on explicit evidence — otherwise it stays UNCLASSIFIED.
+#
+# candidate_paths are deliberately empty: channel URLs are not guessed. Add
+# them after the first inspection if the menu names below do not match.
+
+version: "1.0"
+library: "boiler-academy-learning-hub-channels"
+
+channels:
+  - id: heating-gas
+    number: 1
+    name: "Heating & Gas"
+    nav_names: ["Heating & Gas", "Heating and Gas", "Heating & Gas Channel", "Gas & Heating"]
+    candidate_paths: []
+    privacy: {expected: low, masking_hints: []}
+    description: "Gas boilers, heating systems, servicing and fault-finding training."
+
+  - id: f-gas-heat-pump
+    number: 2
+    name: "F-Gas / Heat Pump"
+    nav_names: ["F-Gas / Heat Pump", "F-Gas & Heat Pump", "F-Gas", "Heat Pump", "Heat Pumps", "FGas"]
+    candidate_paths: []
+    privacy: {expected: low, masking_hints: []}
+    description: "F-Gas and heat-pump training."
+
+  - id: electrical-renewables
+    number: 3
+    name: "Electrical & Renewables"
+    nav_names: ["Electrical & Renewables", "Electrical and Renewables", "Electrical", "Renewables"]
+    candidate_paths: []
+    privacy: {expected: low, masking_hints: []}
+    description: "Electrical and renewables training."
+
+  - id: homecare-club
+    number: 4
+    name: "HomeCare Club"
+    nav_names: ["HomeCare Club", "Homecare Club", "Home Care Club", "HomeCare"]
+    candidate_paths: []
+    privacy: {expected: medium, masking_hints: ["club member names/avatars if shown"]}
+    description: "HomeCare Club content family."
+
+  - id: mentors-trainers
+    number: 5
+    name: "Mentors & Trainers"
+    nav_names: ["Mentors & Trainers", "Mentors and Trainers", "Mentors", "Trainers"]
+    candidate_paths: []
+    privacy: {expected: high, masking_hints: ["mentor/trainer names, photos, contact details"]}
+    description: "Mentor and trainer area — real people; masking expected."
+
+# Content areas scanned for channel membership during inspection. Each is a
+# platform feature area (same discovery as the journey library). Events is
+# included because some platforms expose channel-specific events; if it is
+# not present it is simply reported NOT_PRESENT.
+content_areas:
+  - {key: courses,     label: "Courses",     nav_names: ["Courses", "Classroom", "Training", "My courses"]}
+  - {key: resources,   label: "Resources",   nav_names: ["Resources", "Downloads", "Library", "Files"]}
+  - {key: discussions, label: "Discussions", nav_names: ["Discussions", "Community", "Forum", "Feed", "Posts"]}
+  - {key: events,      label: "Events",      nav_names: ["Events", "Calendar", "Live sessions", "Webinars"]}
+
+# Channel assignment policy — EXPLICIT EVIDENCE ONLY.
+#   listed_on_channel_page : the item's link appears on the channel's own page/section
+#   label_names_channel    : the item's visible label/heading contains the channel name or an alias
+# Anything else => UNCLASSIFIED. Topical keyword guessing ("boiler" => Heating & Gas)
+# is deliberately NOT a rule.
+content_assignment:
+  evidence_kinds: ["listed_on_channel_page", "label_names_channel"]
+  unclassified: "UNCLASSIFIED"
+  max_items_per_area: 200
+
+# Channel walkthrough template. A channel walkthrough journey is generated at
+# run time ONLY for a channel whose latest inspection observed it capturable;
+# there are no static per-channel capture definitions.
+walkthrough_template:
+  id_prefix: "5"          # channel number N -> journey id 5N-channel-<id>
+  production_label: "{name} overview"
+  steps:
+    - {action: open_area}
+    - {action: settle}
+    - {action: screenshot, name: "overview"}
+    - {action: scroll, direction: down, pixels: 700}
+    - {action: wait, seconds: 1.2}
+    - {action: scroll, direction: down, pixels: 700}
+    - {action: wait, seconds: 1.0}
+    - {action: scroll, direction: top}
+    - {action: hover, target: {selector_any: ["main a[href]"], nth: 0}, optional: true}
+    - {action: wait, seconds: 1.0}

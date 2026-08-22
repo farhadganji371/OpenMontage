@@ -101,3 +101,13 @@ venv/
 # Workspace-local third-party runtimes (for example the portable Blender LTS
 # used by blender_world). These are checksum-verified but never committed.
 .runtime/
+
+# Boiler Academy Learning Hub demo capture — local-only material.
+# The real Learning Hub URL / machine paths (never credentials) live in the
+# local override; authenticated browser profiles and capture media live under
+# D:/OpenMontageData and must never enter Git.
+config/boiler-academy-learning-hub-capture.local.yaml
+config/*.local.yaml
+browser-profiles/
+captures/
+session-state.json

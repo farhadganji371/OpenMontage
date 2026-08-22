@@ -1,0 +1,369 @@
+# Boiler Academy Learning Hub — PROPOSED journey library (member perspective)
+#
+# Status: PROPOSAL. Every entry point below (nav link names, candidate paths,
+# item selectors) is a candidate until `inspect` has observed the real Learning
+# Hub from the demo member account. Only observed platform states count —
+# `inspect` classifies each journey and `capture all` only records journeys
+# that were observed AVAILABLE / AVAILABLE_WITH_PRIVACY_RISK.
+#
+# Rules baked into every journey:
+#   * read-only: open, navigate, scroll, hover, focus, reveal menus, view — no
+#     buying, posting, messaging, enrolling, marking complete, changing settings;
+#   * same-origin: goto paths are relative to the locally configured base URL;
+#   * privacy: `privacy.expected` + `masking_hints` tell downstream production
+#     what to blur; runtime findings can raise the classification, never lower it.
+#
+# Step vocabulary: open_area | goto | settle | wait | scroll | hover | focus |
+#                  click | key | back | screenshot | note
+# Targets: {selector: css} | {selector_any: [css,...]} | {role: link, name: "regex"}
+#          | {text: "regex"} — plus optional within/nth. `optional: true` makes a
+#          missing/refused target a non-fatal step (logged, journey continues).
+
+version: "1.0"
+library: "boiler-academy-learning-hub"
+
+journeys:
+
+  - id: "01-welcome-dashboard"
+    number: 1
+    name: "Welcome / Dashboard"
+    production_label: "Dashboard walkthrough"
+    description: "The landing view a member sees after login: welcome area, headline navigation, featured content."
+    area:
+      nav_names: ["Home", "Dashboard", "Welcome", "Start here"]
+      candidate_paths: ["/", "/dashboard", "/home"]
+    privacy:
+      expected: low
+      masking_hints: ["member greeting may show the demo account's display name (demo-safe)"]
+    state_change: none
+    include_in_full_walkthrough: true
+    steps:
+      - {action: open_area}
+      - {action: settle}
+      - {action: screenshot, name: "dashboard-top"}
+      - {action: wait, seconds: 1.5}
+      - {action: scroll, direction: down, pixels: 700}
+      - {action: screenshot, name: "dashboard-mid"}
+      - {action: scroll, direction: down, pixels: 700}
+      - {action: wait, seconds: 1.0}
+      - {action: scroll, direction: top}
+      - {action: wait, seconds: 1.0}
+
+  - id: "02-profile-settings"
+    number: 2
+    name: "Profile & Settings"
+    production_label: "Profile & Settings walkthrough"
+    description: "Where a member views their own profile and account settings (view only; nothing is changed)."
+    area:
+      nav_names: ["Profile", "My profile", "Settings", "Account", "My account"]
+      candidate_paths: ["/profile", "/settings", "/account", "/members/me"]
+    privacy:
+      expected: high
+      masking_hints: ["e-mail address field", "phone/address fields", "avatar if it shows a real person",
+                      "any billing / subscription panel"]
+    state_change: none
+    include_in_full_walkthrough: true
+    steps:
+      - {action: open_area}
+      - {action: settle}
+      - {action: screenshot, name: "profile-overview"}
+      - {action: scroll, direction: down, pixels: 600}
+      - {action: wait, seconds: 1.0}
+      - {action: scroll, direction: top}
+      - {action: hover, target: {role: tab}, optional: true}
+      - {action: click, target: {role: tab, nth: 1}, optional: true}
+      - {action: wait, seconds: 1.5}
+      - {action: screenshot, name: "settings-tab"}
+      - {action: note, text: "Settings are shown, never edited. Save/Update controls are blocked by policy."}
+
+  - id: "03-notifications"
+    number: 3
+    name: "Notifications"
+    production_label: "Notifications walkthrough"
+    description: "Opening the notification centre / bell and viewing recent notifications."
+    area:
+      nav_names: ["Notifications", "Alerts", "Activity"]
+      candidate_paths: ["/notifications", "/activity"]
+    privacy:
+      expected: high
+      masking_hints: ["other members' names and avatars inside notification rows"]
+    state_change: none
+    include_in_full_walkthrough: true
+    steps:
+      - {action: open_area}
+      - {action: settle}
+      - {action: screenshot, name: "notifications"}
+      - {action: scroll, direction: down, pixels: 500}
+      - {action: wait, seconds: 1.0}
+      - {action: key, key: "Escape"}
+
+  - id: "04-main-navigation"
+    number: 4
+    name: "Main Navigation"
+    production_label: "Navigating the Learning Hub"
+    description: "A tour of the main menu: hover each primary item so the viewer learns the layout."
+    area:
+      nav_names: ["Home", "Dashboard"]
+      candidate_paths: ["/"]
+    privacy:
+      expected: low
+      masking_hints: []
+    state_change: none
+    include_in_full_walkthrough: true
+    steps:
+      - {action: open_area}
+      - {action: settle}
+      - {action: screenshot, name: "nav-overview"}
+      - {action: hover, target: {role: link, name: "Courses|Classroom|Training"}, optional: true}
+      - {action: hover, target: {role: link, name: "Discussions|Community|Forum|Feed"}, optional: true}
+      - {action: hover, target: {role: link, name: "Resources|Library|Downloads"}, optional: true}
+      - {action: hover, target: {role: link, name: "Members|Directory"}, optional: true}
+      - {action: hover, target: {role: link, name: "Leaderboard|Online"}, optional: true}
+      - {action: hover, target: {role: button, name: "menu|navigation|more"}, optional: true}
+      - {action: wait, seconds: 1.0}
+      - {action: key, key: "Escape"}
+
+  - id: "05-discussions"
+    number: 5
+    name: "Discussions"
+    production_label: "Discussions walkthrough"
+    description: "Browsing the community/discussion area and opening one thread (view only; no posting, liking or replying)."
+    area:
+      nav_names: ["Discussions", "Community", "Forum", "Feed", "Posts"]
+      candidate_paths: ["/discussions", "/community", "/forum", "/feed", "/posts"]
+    privacy:
+      expected: high
+      masking_hints: ["member names, avatars and handles on every post", "post bodies may contain personal details"]
+    state_change: none
+    include_in_full_walkthrough: true
+    steps:
+      - {action: open_area}
+      - {action: settle}
+      - {action: screenshot, name: "discussions-list"}
+      - {action: scroll, direction: down, pixels: 600}
+      - {action: wait, seconds: 1.0}
+      - {action: scroll, direction: top}
+      - {action: click, target: {selector_any: ["main a[href*='discussion']", "main a[href*='post']",
+                                               "main a[href*='thread']", "article a[href]"], nth: 0},
+         optional: true}
+      - {action: wait, seconds: 2.0}
+      - {action: screenshot, name: "discussion-thread"}
+      - {action: scroll, direction: down, pixels: 600}
+      - {action: wait, seconds: 1.0}
+      - {action: back}
+
+  - id: "06-courses"
+    number: 6
+    name: "Courses"
+    production_label: "Courses walkthrough"
+    description: "The course catalogue / classroom overview as a member sees it."
+    area:
+      nav_names: ["Courses", "Classroom", "Training", "My courses", "Library"]
+      candidate_paths: ["/courses", "/classroom", "/training", "/products"]
+    privacy:
+      expected: low
+      masking_hints: ["course progress may be demo-account specific (demo-safe)"]
+    state_change: none
+    include_in_full_walkthrough: true
+    steps:
+      - {action: open_area}
+      - {action: settle}
+      - {action: screenshot, name: "courses-grid"}
+      - {action: hover, target: {selector_any: ["main a[href*='course']", "[class*='course' i] a[href]",
+                                               "main article a[href]"], nth: 0}, optional: true}
+      - {action: scroll, direction: down, pixels: 700}
+      - {action: wait, seconds: 1.0}
+      - {action: scroll, direction: down, pixels: 700}
+      - {action: wait, seconds: 1.0}
+      - {action: scroll, direction: top}
+      - {action: wait, seconds: 1.0}
+
+  - id: "07-inside-a-course"
+    number: 7
+    name: "Inside a Course"
+    production_label: "Inside a Course walkthrough"
+    description: "Opening one course: overview, module/lesson list, structure."
+    area:
+      nav_names: ["Courses", "Classroom", "Training", "My courses"]
+      candidate_paths: ["/courses", "/classroom", "/training"]
+    privacy:
+      expected: low
+      masking_hints: []
+    state_change: none
+    include_in_full_walkthrough: true
+    steps:
+      - {action: open_area}
+      - {action: settle}
+      - {action: click, target: {selector_any: ["main a[href*='/courses/']", "main a[href*='course']",
+                                               "[class*='course' i] a[href]", "main article a[href]"], nth: 0}}
+      - {action: settle}
+      - {action: screenshot, name: "course-overview"}
+      - {action: scroll, direction: down, pixels: 700}
+      - {action: wait, seconds: 1.2}
+      - {action: hover, target: {selector_any: ["main a[href*='lesson']", "[class*='lesson' i] a[href]",
+                                               "[class*='module' i] a[href]"], nth: 0}, optional: true}
+      - {action: scroll, direction: down, pixels: 500}
+      - {action: wait, seconds: 1.0}
+      - {action: scroll, direction: top}
+
+  - id: "08-lesson-player"
+    number: 8
+    name: "Lesson Player"
+    production_label: "Lesson Player walkthrough"
+    description: "Opening a lesson and showing the player layout, notes and navigation (video is NOT played to completion; no progress is marked)."
+    area:
+      nav_names: ["Courses", "Classroom", "Training", "My courses"]
+      candidate_paths: ["/courses", "/classroom", "/training"]
+    privacy:
+      expected: low
+      masking_hints: []
+    state_change: none
+    include_in_full_walkthrough: true
+    steps:
+      - {action: open_area}
+      - {action: settle}
+      - {action: click, target: {selector_any: ["main a[href*='/courses/']", "main a[href*='course']",
+                                               "[class*='course' i] a[href]", "main article a[href]"], nth: 0}}
+      - {action: settle}
+      - {action: click, target: {selector_any: ["main a[href*='lesson']", "[class*='lesson' i] a[href]",
+                                               "[class*='module' i] a[href]", "main a[href*='/lessons/']"], nth: 0}}
+      - {action: settle}
+      - {action: screenshot, name: "lesson-player"}
+      - {action: wait, seconds: 2.0}
+      - {action: scroll, direction: down, pixels: 500}
+      - {action: wait, seconds: 1.0}
+      - {action: scroll, direction: top}
+      - {action: hover, target: {selector_any: ["video", "iframe", "[class*='player' i]"], nth: 0}, optional: true}
+      - {action: wait, seconds: 1.0}
+      - {action: note, text: "Play/complete controls are not activated; the 'Mark complete' button is blocked by policy."}
+
+  - id: "09-progress-mark-complete"
+    number: 9
+    name: "Progress / Mark Complete"
+    production_label: "Tracking your progress"
+    description: "Where progress is shown. Actually marking a lesson complete CHANGES STATE and is not automated — owner approval is required for that variant."
+    area:
+      nav_names: ["Courses", "Classroom", "Progress", "My progress"]
+      candidate_paths: ["/courses", "/progress"]
+    privacy:
+      expected: low
+      masking_hints: []
+    state_change: required
+    include_in_full_walkthrough: false
+    steps:
+      - {action: open_area}
+      - {action: settle}
+      - {action: screenshot, name: "progress-view"}
+      - {action: hover, target: {text: "progress|complete|completed"}, optional: true}
+      - {action: wait, seconds: 1.0}
+      - {action: note, text: "View only. Marking complete requires state_change: approved + owner_approval + --allow-state-change."}
+
+  - id: "10-flame-training"
+    number: 10
+    name: "F.L.A.M.E. Training"
+    production_label: "F.L.A.M.E. Training walkthrough"
+    description: "The F.L.A.M.E. training area (a course or section) as the member sees it."
+    area:
+      nav_names: ["F.L.A.M.E.", "FLAME", "F.L.A.M.E. Training", "Flame Training"]
+      candidate_paths: ["/courses/flame", "/flame", "/classroom/flame"]
+    privacy:
+      expected: low
+      masking_hints: []
+    state_change: none
+    include_in_full_walkthrough: true
+    steps:
+      - {action: open_area}
+      - {action: settle}
+      - {action: screenshot, name: "flame-overview"}
+      - {action: scroll, direction: down, pixels: 700}
+      - {action: wait, seconds: 1.2}
+      - {action: scroll, direction: top}
+      - {action: hover, target: {text: "F\\.?L\\.?A\\.?M\\.?E"}, optional: true}
+      - {action: wait, seconds: 1.0}
+
+  - id: "11-resources"
+    number: 11
+    name: "Resources"
+    production_label: "Resources walkthrough"
+    description: "The resources/downloads library (files are viewed in the list, never downloaded by automation)."
+    area:
+      nav_names: ["Resources", "Downloads", "Library", "Files", "Documents"]
+      candidate_paths: ["/resources", "/downloads", "/library", "/files"]
+    privacy:
+      expected: low
+      masking_hints: []
+    state_change: none
+    include_in_full_walkthrough: true
+    steps:
+      - {action: open_area}
+      - {action: settle}
+      - {action: screenshot, name: "resources-list"}
+      - {action: hover, target: {selector_any: ["main a[href]", "main [class*='resource' i]"], nth: 0}, optional: true}
+      - {action: scroll, direction: down, pixels: 700}
+      - {action: wait, seconds: 1.2}
+      - {action: scroll, direction: top}
+
+  - id: "12-members"
+    number: 12
+    name: "Members"
+    production_label: "Members walkthrough"
+    description: "The member directory as a member sees it (names/avatars are real people — masking expected)."
+    area:
+      nav_names: ["Members", "Directory", "People", "Community members"]
+      candidate_paths: ["/members", "/directory", "/people"]
+    privacy:
+      expected: high
+      masking_hints: ["every member name, avatar, handle, location and join date", "message buttons"]
+    state_change: none
+    include_in_full_walkthrough: true
+    steps:
+      - {action: open_area}
+      - {action: settle}
+      - {action: screenshot, name: "members-list"}
+      - {action: scroll, direction: down, pixels: 600}
+      - {action: wait, seconds: 1.0}
+      - {action: scroll, direction: top}
+      - {action: note, text: "No member profile is opened and no message/follow control is used."}
+
+  - id: "13-online-members-leaderboard"
+    number: 13
+    name: "Online Members / Leaderboard"
+    production_label: "Leaderboard walkthrough"
+    description: "Online-now panel and/or leaderboard rankings."
+    area:
+      nav_names: ["Leaderboard", "Leaderboards", "Online", "Online members", "Rankings"]
+      candidate_paths: ["/leaderboard", "/leaderboards", "/online"]
+    privacy:
+      expected: high
+      masking_hints: ["ranked member names and avatars", "points/levels tied to named members"]
+    state_change: none
+    include_in_full_walkthrough: true
+    steps:
+      - {action: open_area}
+      - {action: settle}
+      - {action: screenshot, name: "leaderboard"}
+      - {action: scroll, direction: down, pixels: 600}
+      - {action: wait, seconds: 1.0}
+      - {action: scroll, direction: top}
+
+  - id: "14-affiliate-offers"
+    number: 14
+    name: "Affiliate Offers"
+    production_label: "Affiliate offers walkthrough"
+    description: "The affiliate/referral offers area (referral links and earnings are sensitive — view only, masking expected)."
+    area:
+      nav_names: ["Affiliate", "Affiliates", "Affiliate Offers", "Referrals", "Refer a friend", "Offers"]
+      candidate_paths: ["/affiliate", "/affiliates", "/referrals", "/offers"]
+    privacy:
+      expected: high
+      masking_hints: ["referral links/codes", "commission, payout or earnings figures", "payment details"]
+    state_change: none
+    include_in_full_walkthrough: false
+    steps:
+      - {action: open_area}
+      - {action: settle}
+      - {action: screenshot, name: "affiliate-offers"}
+      - {action: scroll, direction: down, pixels: 600}
+      - {action: wait, seconds: 1.0}
+      - {action: scroll, direction: top}
+      - {action: note, text: "No offer is activated, claimed or shared."}

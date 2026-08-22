@@ -1,0 +1,242 @@
+# Boiler Academy Learning Hub — demo capture layer (tracked defaults)
+#
+# Read by tools/browser_capture via scripts/boiler_academy_capture.py.
+#
+# This file holds REUSABLE capture logic settings only. Environment-specific
+# values — above all the real Learning Hub URL — live in the gitignored local
+# override `config/boiler-academy-learning-hub-capture.local.yaml` (see the
+# tracked `.example` next to it) or in environment variables. Nothing in this
+# file is a credential and the capture layer never stores one anywhere.
+
+version: "1.0"
+system: "boiler-academy-learning-hub-capture"
+
+# ---------------------------------------------------------------------------
+# Learning Hub location — NOT set here on purpose.
+# Resolution order (first wins):
+#   1. env  BA_LEARNING_HUB_BASE_URL            (and BA_LEARNING_HUB_LOGIN_PATH)
+#   2. config/boiler-academy-learning-hub-capture.local.yaml  -> base_url / login_path
+# Without a base_url every browser command refuses to start and explains how
+# to set it. `login_path` is optional (defaults to the base URL itself).
+# ---------------------------------------------------------------------------
+learning_hub:
+  base_url: null
+  login_path: null
+  # Same-origin rule: automation only follows links that stay on these hosts.
+  # Empty = the base_url host only. Add CDN/subdomains locally if needed.
+  allowed_hosts: []
+  # URL fragments that mean "you are on the login screen" (session probe).
+  # Refine locally after the first inspection if the platform uses others.
+  login_url_markers: ["/login", "/sign-in", "/signin", "/auth", "/account/login", "/users/sign_in"]
+  # Optional CSS selector that only exists when logged in (stronger probe).
+  logged_in_selector: null
+  # Text fragments that indicate an area is locked for this account.
+  locked_text_markers: ["upgrade to unlock", "upgrade your plan", "not available on your plan",
+                        "access denied", "you do not have access", "this content is locked",
+                        "unlock this", "become a member", "purchase to access"]
+
+# ---------------------------------------------------------------------------
+# Local storage (outside Git). Both are overridable in the local config or
+# by env BA_LEARNING_HUB_PROFILE_DIR / BA_LEARNING_HUB_CAPTURE_ROOT.
+# The profile dir holds the authenticated Chromium profile — it is the ONLY
+# place session data lives, and it must never be inside the repository.
+# ---------------------------------------------------------------------------
+paths:
+  profile_dir: "D:/OpenMontageData/browser-profiles/boiler-academy-demo"
+  capture_root: "D:/OpenMontageData/captures/boiler-academy-learning-hub"
+  # Optional: where Playwright keeps Chromium (PLAYWRIGHT_BROWSERS_PATH).
+  # null = Playwright default (%LOCALAPPDATA%\ms-playwright).
+  browsers_path: null
+  journey_library: "config/boiler-academy-learning-hub-journeys.yaml"
+  # Training-channel dimension (content families) — see that file's header.
+  channel_library: "config/boiler-academy-learning-hub-channels.yaml"
+
+# ---------------------------------------------------------------------------
+# Browser / recording quality
+# ---------------------------------------------------------------------------
+browser:
+  engine: "chromium"            # Playwright bundled Chromium
+  headless: false               # visible window is the default (owner can watch)
+  viewport: {width: 1920, height: 1080}
+  device_scale_factor: 1
+  locale: "en-GB"
+  timezone: "Europe/London"
+  color_scheme: null            # null = leave the platform's own choice
+  # Clean window: no automation infobar, no first-run UI, no password bubbles,
+  # no translate prompts. Downloads are refused (no download bar).
+  accept_downloads: false
+  chromium_args:
+    - "--window-size=1920,1080"
+    - "--window-position=0,0"
+    - "--no-first-run"
+    - "--no-default-browser-check"
+    - "--disable-infobars"
+    - "--disable-session-crashed-bubble"
+    - "--disable-features=Translate,PasswordLeakDetection,PasswordManagerOnboarding,AutofillServerCommunication,MediaRouter"
+    - "--password-store=basic"
+    - "--hide-crash-restore-bubble"
+  ignore_default_args: ["--enable-automation"]
+  # Written into <profile>/Default/Preferences on first launch (merged, never
+  # overwriting unrelated keys): disables the built-in password manager so no
+  # save-password popup can appear in a capture.
+  profile_preferences:
+    credentials_enable_service: false
+    profile:
+      password_manager_enabled: false
+      default_content_setting_values:
+        notifications: 2
+  # Navigation/action defaults (seconds unless noted)
+  navigation_timeout_seconds: 30
+  action_timeout_seconds: 10
+
+recording:
+  width: 1920
+  height: 1080
+  fps: 30
+  container: "mp4"
+  video_codec: "libx264"
+  crf: 18
+  preset: "medium"
+  pix_fmt: "yuv420p"
+  audio: false                  # clean silent capture; narration comes from OpenMontage
+  keep_raw_webm: false          # Playwright's VP8 intermediate is deleted after transcode
+  trim_lead_blank: true         # cut the blank frames before the first page paint
+  trim_lead_margin_seconds: 0.25
+  max_journey_seconds: 600
+
+# Deliberate, unhurried pacing so pages finish rendering before the next move.
+pauses:
+  after_navigation: 2.0
+  after_click: 1.5
+  after_scroll: 0.8
+  after_hover: 0.9
+  before_screenshot: 0.4
+  journey_tail: 1.5             # hold the final frame
+  network_idle_timeout: 8.0     # cap on waiting for "networkidle" after navigation
+  scroll_step_pixels: 240
+  scroll_step_interval: 0.12
+
+# ---------------------------------------------------------------------------
+# READ-ONLY POLICY — enforced twice: when the journey library is validated and
+# again at runtime before every click. Anything not listed is refused.
+# ---------------------------------------------------------------------------
+policy:
+  allowed_actions: ["open_area", "goto", "wait", "settle", "scroll", "hover", "focus",
+                    "click", "key", "back", "screenshot", "note"]
+  # Actions that can change platform state. A journey containing any of these
+  # is refused unless it carries an explicit owner approval block AND the CLI
+  # is run with --allow-state-change.
+  state_changing_actions: ["fill", "type", "press_enter", "submit", "select", "check",
+                           "uncheck", "upload", "drag", "set_input", "evaluate"]
+  allowed_keys: ["Escape", "Tab", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight",
+                 "Home", "End", "PageDown", "PageUp"]
+  # Click guard: an element whose visible text / aria-label / title / href
+  # matches one of these is never clicked automatically.
+  blocked_click_keywords:
+    - "buy"
+    - "purchase"
+    - "checkout"
+    - "pay"
+    - "payment"
+    - "subscribe"
+    - "upgrade"
+    - "enrol"
+    - "enroll"
+    - "activate"
+    - "unlock"
+    - "delete"
+    - "remove"
+    - "post"
+    - "publish"
+    - "reply"
+    - "comment"
+    - "send"
+    - "message"
+    - "submit"
+    - "save"
+    - "update"
+    - "change"
+    - "confirm"
+    - "mark complete"
+    - "mark as complete"
+    - "complete lesson"
+    - "follow"
+    - "unfollow"
+    - "join"
+    - "leave"
+    - "report"
+    - "block"
+    - "log out"
+    - "logout"
+    - "sign out"
+    - "signout"
+    - "password"
+    - "cancel membership"
+    - "invite"
+    - "share"
+    - "like"
+    - "react"
+    - "vote"
+    - "claim"
+    - "apply"
+    - "redeem"
+    - "withdraw"
+    - "transfer"
+  # Tags/roles never clicked (typing targets and toggles).
+  blocked_click_tags: ["input", "textarea", "select"]
+  blocked_href_prefixes: ["mailto:", "tel:", "javascript:", "data:", "blob:"]
+  # Close any extra tab/popup the platform opens; dismiss any JS dialog.
+  close_unexpected_pages: true
+  dismiss_dialogs: true
+  # Non-GET requests are never blocked (apps read via POST too) but they are
+  # counted per journey and summarised in the evidence file.
+  log_non_get_requests: true
+
+# ---------------------------------------------------------------------------
+# PRIVACY — heuristics run after every navigation; findings go into the
+# manifest/evidence and bump a journey to AVAILABLE_WITH_PRIVACY_RISK.
+# The live site is never modified. Masking happens downstream in OpenMontage.
+# ---------------------------------------------------------------------------
+privacy:
+  email_regex: "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"
+  avatar_selectors: ["img[alt*='avatar' i]", "img[class*='avatar' i]", "[class*='avatar' i] img",
+                     "img[src*='avatar' i]", "img[alt*='profile' i]", "[class*='user-photo' i] img"]
+  member_list_selectors: ["[class*='member' i]", "[class*='leaderboard' i]", "[class*='online' i]"]
+  sensitive_text_markers: ["referral link", "affiliate link", "commission", "payout",
+                           "card ending", "invoice", "billing", "receipt", "bank",
+                           "private message", "direct message", "inbox"]
+  # Never store raw PII in evidence: e-mails are masked to f***@d***.tld
+  mask_samples: true
+  max_samples: 3
+
+classifications:
+  - AVAILABLE
+  - AVAILABLE_WITH_PRIVACY_RISK
+  - UNAVAILABLE_TO_DEMO_ACCOUNT
+  - EMPTY
+  - REQUIRES_STATE_CHANGE
+  - NOT_PRESENT
+
+inspection:
+  # Main-content text shorter than this (after trimming nav/footer) = EMPTY
+  empty_text_threshold: 120
+  empty_text_markers: ["nothing here yet", "no posts yet", "no courses yet", "no results",
+                       "no items", "coming soon", "no notifications", "no discussions yet"]
+  nav_selectors: ["nav a[href]", "header a[href]", "aside a[href]", "[role='navigation'] a[href]",
+                  "[class*='sidebar' i] a[href]", "[class*='menu' i] a[href]"]
+
+staleness:
+  # A capture older than this is reported as POSSIBLY_STALE (never silently current).
+  max_age_days: 30
+  # UI fingerprint = sha256 of (title + sorted nav link texts + h1/h2 texts).
+  # `inspect` re-computes it; a mismatch marks earlier captures POSSIBLY_STALE.
+  fingerprint_enabled: true
+
+handoff:
+  # The capture layer only creates source footage. Production starts through
+  # the existing owner CLI; this is the exact intake shape it generates.
+  producer_script: "scripts/boiler_academy.py"
+  creation_mode: "hybrid"
+  default_lesson_type: "platform-update"     # non-technical: Platform / welcome / update
+  full_walkthrough_title: "Boiler Academy Learning Hub Complete Walkthrough"
+  source_policy: "read-only; referenced by absolute path with SHA-256, never copied or modified"
